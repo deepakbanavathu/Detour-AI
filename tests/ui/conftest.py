@@ -5,6 +5,7 @@ Offline machines: set DETOUR_UI_VENDOR to a folder holding node_modules (maplibr
 requests for the CDN copies are then answered from it. Without it the CDN is used.
 """
 import os
+import re
 from pathlib import Path
 
 import pytest
@@ -16,8 +17,16 @@ FONT_CSS = "".join(
     f"@font-face{{font-family:'Overpass';font-weight:{w};src:url('https://local.fonts/overpass-{w}.woff2') format('woff2');}}" for w in (400, 600, 800))
 
 
+_INTEGRITY = re.compile(r'\s+integrity="[^"]*"')
+
+
 def _route(route):
     u = route.request.url
+    if VENDOR and u.startswith("file:") and u.split("?", 1)[0].split("#", 1)[0].endswith(".html"):
+        # The pages pin the CDN's map library by hash. The vendored copy is the same version but not the same bytes,
+        # so offline the page is served without the hash; with the CDN (no DETOUR_UI_VENDOR) the hash is checked.
+        name = u.split("?", 1)[0].split("#", 1)[0].rsplit("/", 1)[1]
+        return route.fulfill(body=_INTEGRITY.sub("", (STATIC / name).read_text(encoding="utf-8")), content_type="text/html; charset=utf-8")
     if u.startswith("file:") and "/v1/" not in u and not u.endswith("/healthz") and not u.endswith("/sw.js"):
         return route.continue_()
     if VENDOR:

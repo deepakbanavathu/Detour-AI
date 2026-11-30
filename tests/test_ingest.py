@@ -21,6 +21,73 @@ def test_rss_parse_and_relevance():
     assert len(sents) == 1 and sents[0].startswith("Traffic from Kachiguda")
 
 
+def _resolver(names: dict):
+    """Stands in for DNS: literal addresses answer as themselves, known names as listed, anything else is unknown."""
+    import ipaddress
+    import socket
+
+    def getaddrinfo(host, port, *a, **k):
+        try:
+            found = [str(ipaddress.ip_address(host))]
+        except ValueError:
+            found = names.get(host)
+        if not found:
+            raise socket.gaierror("unknown host")
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, port)) for ip in ([found] if isinstance(found, str) else found)]
+    return getaddrinfo
+
+
+NAMES = {"news.example": "93.184.216.34", "localhost": "127.0.0.1", "db": "172.18.0.2", "host.docker.internal": "192.168.65.254",
+         "mixed.example": ["93.184.216.34", "10.0.0.7"]}
+
+
+def test_only_http_addresses_on_the_public_internet_may_be_fetched(monkeypatch):
+    import socket
+    monkeypatch.setattr(socket, "getaddrinfo", _resolver(NAMES))
+    for ok in ("http://news.example/feed", "https://news.example:8443/feed.xml", "https://93.184.216.34/rss"):
+        assert rss.public_url(ok), ok
+    for bad in ("http://127.0.0.1/feed", "http://localhost:9644/v1/status", "http://10.0.0.5/x", "http://192.168.1.10/x", "http://172.17.0.1/x",
+                "http://169.254.169.254/latest/meta-data/", "http://[::1]/x", "http://[::ffff:127.0.0.1]/x", "http://100.64.0.1/x", "http://0.0.0.0/x",
+                "http://db:5432/", "http://host.docker.internal:8000/v1", "http://mixed.example/feed", "http://nowhere.example/feed",
+                "file:///etc/passwd", "ftp://news.example/x", "gopher://news.example/", "http:///nohost", "news.example/feed", ""):
+        assert not rss.public_url(bad), bad
+
+
+def test_the_poller_never_asks_a_private_address_even_when_a_feed_sends_it_there(monkeypatch):
+    import socket
+
+    import httpx
+    import pytest
+    asked = []
+
+    def handler(request):
+        asked.append(request.url.host)
+        if request.url.host == "news.example" and request.url.path == "/feed":
+            return httpx.Response(200, content=FEED.replace(b"https://example.org/a1", b"http://news.example/story"))
+        if request.url.path == "/story":                          # the article link bounces to the cloud metadata address
+            return httpx.Response(302, headers={"location": "http://169.254.169.254/latest/meta-data/"})
+        if request.url.path == "/moved":
+            return httpx.Response(301, headers={"location": "/feed"})
+        return httpx.Response(200, text="<p>Traffic secret diverted</p>")
+
+    real = httpx.Client
+    monkeypatch.setattr(httpx, "Client", lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    monkeypatch.setattr(socket, "getaddrinfo", _resolver(NAMES))
+
+    items, _ = rss.poll("http://news.example/feed", None)
+    assert [i.ext_id for i in items] == ["a1"] and "secret" not in items[0].text      # the item keeps its feed text
+    assert "169.254.169.254" not in asked
+
+    items, _ = rss.poll("http://news.example/moved", None)        # an ordinary redirect to a public address is still followed
+    assert [i.ext_id for i in items] == ["a1"]
+
+    asked.clear()
+    for feed in ("http://127.0.0.1:9644/feed", "http://db:5432/feed", "file:///etc/passwd"):
+        with pytest.raises(httpx.HTTPError):
+            rss.poll(feed, None)
+    assert asked == []
+
+
 def test_html_to_text_drops_chrome():
     t = html_to_text("<nav>Home</nav><p>Road closed at X.</p><script>var a=1</script><p>Use Y.</p>")
     assert t.splitlines() == ["Road closed at X.", "Use Y."]

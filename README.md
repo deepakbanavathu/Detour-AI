@@ -185,6 +185,25 @@ sign-in off for a machine nobody else can reach.
   review queue, sources and every admin endpoint answer 404 there and stay on the local address.
 - **Licensed feed data is not passed on.** Zones built from TomTom incidents are routed around but never appear in the
   closure feed.
+- **A header cannot make a public request local.** A request counts as public when its Host header or any
+  `X-Forwarded-Host` value names the public host, whatever the port or case. Use a different host name for the local
+  address than for `PUBLIC_BASE_URL`.
+- **A public server does not start on shipped secrets.** With `PUBLIC_BASE_URL` set, the API and the worker stop at
+  start-up while `ADMIN_TOKEN`, `PII_KEY` or `PII_PEPPER` is empty or one of the values in this repository, and the
+  error names it. On a machine nobody else can reach they start and log a warning.
+- **A trip is unreadable in the database without the key.** The cached pack of a subscriber's trip, its edge lists
+  and the address each alert link leads to are stored encrypted like the two pins; an expired link's address is
+  erased. (The corridor's H3 cells stay readable: zone matching needs them. They place a trip to within a few
+  hundred metres.)
+- **The open route addresses are braked.** Pack, status and re-route calls are limited per trip, or per team route
+  and caller, and only a few run at once (`PUBLIC_REQS_PER_MIN`, `PUBLIC_REROUTES_PER_MIN`, `PUBLIC_COMPUTE_MAX`;
+  estimates, counted per server process). Past that the answer is 429. `?rebuild=true` on a team pack needs the admin
+  token. A rate rule at the tunnel or proxy is still the stronger control.
+- **The feed poller only fetches public addresses.** A feed or article address that is not http(s), or that resolves
+  to a loopback, private or link-local address, is refused, at every redirect.
+- **Pages.** The map library is pinned by an integrity hash; every answer carries `nosniff`, `X-Frame-Options: DENY`
+  and a referrer policy. The API container runs as an unprivileged user. Not yet in place: a Content-Security-Policy,
+  separate operator accounts, and unguessable team route ids.
 
 ## Crowd reports and the Waze-format feed
 
@@ -227,7 +246,7 @@ in `verify/criteria.json`; the full guide, including what to collect and how to 
 
 | Command | What it runs |
 | --- | --- |
-| `make test` | 183 unit tests: advisory parser, normalization, Maps and Waze handoff, brief, packs, routing SQL, feed parsers, onboarding and report conversation, channel adapters, CIFS feed, trust and votes |
+| `make test` | 217 unit tests: advisory parser, normalization, Maps and Waze handoff, brief, packs, routing SQL, feed parsers, onboarding and report conversation, channel adapters, CIFS feed, trust and votes |
 | `make test-sql` | every SQL file and embedded statement through PostgreSQL's parser |
 | `make test-ui` | 42 browser tests of the console (routes, advisories, review, roads, feeds), brief and route card on preview data |
 | `make test-live` | 22 end-to-end tests against the running stack (skipped when it is down) |

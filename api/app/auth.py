@@ -8,17 +8,18 @@ import hashlib
 import hmac
 import os
 import secrets
+import threading
 import time
 from collections import defaultdict, deque
 
-from .config import ADMIN_TOKEN, PII_PEPPER
+from .config import ADMIN_TOKEN, DEFAULT_SECRETS, PII_PEPPER
 
 COOKIE = "detour_session"
 SESSION_HOURS = int(os.environ.get("SESSION_HOURS", "12"))
 REQUIRE_LOGIN = os.environ.get("REQUIRE_LOGIN", "1") not in ("0", "false", "no")
 CONSOLE_PASSWORD = os.environ.get("CONSOLE_PASSWORD") or ADMIN_TOKEN
 _SECRET = (os.environ.get("SESSION_SECRET") or hashlib.sha256(f"{ADMIN_TOKEN}|{PII_PEPPER}|session".encode()).hexdigest()).encode()
-DEFAULT_PASSWORDS = {"change-me", "change-me-admin", "local-admin", ""}
+DEFAULT_PASSWORDS = DEFAULT_SECRETS["ADMIN_TOKEN"]
 MAX_FAILS, FAIL_WINDOW_S = 5, 300
 _fails: dict[str, deque] = defaultdict(deque)
 
@@ -61,3 +62,27 @@ def record_failure(who: str, now: float | None = None) -> None:
 
 def clear_failures(who: str) -> None:
     _fails.pop(who, None)
+
+
+class Window:
+    """At most `limit` events per key in any `window_s` seconds, counted in this process. A refused event is not
+    counted, so hammering does not extend the wait. Keys that went quiet are dropped once there are too many."""
+
+    def __init__(self, limit: int, window_s: float, max_keys: int = 20000):
+        self.limit, self.window_s, self.max_keys = limit, window_s, max_keys
+        self._hits: dict[str, deque] = {}
+        self._lock = threading.Lock()
+
+    def allow(self, key: str, now: float | None = None) -> bool:
+        now = time.time() if now is None else now
+        with self._lock:
+            if len(self._hits) >= self.max_keys:
+                for k in [k for k, q in self._hits.items() if not q or now - q[-1] > self.window_s]:
+                    del self._hits[k]
+            q = self._hits.setdefault(key, deque())
+            while q and now - q[0] > self.window_s:
+                q.popleft()
+            if len(q) >= self.limit:
+                return False
+            q.append(now)
+            return True

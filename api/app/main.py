@@ -5,9 +5,10 @@ import hashlib
 import json
 import logging
 import secrets
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Annotated
@@ -22,8 +23,9 @@ from pydantic import BaseModel, Field
 from . import auth, brief as briefmod, cifs, feedback, gazetteer, geocode, maps, packs, pipeline, profiles, routing, usage, zones
 from .channels import chat, fanout, sms, telegram, whatsapp
 from .channels import store as chan_store
-from .config import (ADMIN_TOKEN, CITY_ID, PUBLIC_BASE_URL, SMS_PROVIDER, TELEGRAM_WEBHOOK_SECRET, WHATSAPP_ALERT_TEMPLATE,
-                     WHATSAPP_APP_SECRET, WHATSAPP_VERIFY_TOKEN)
+from .config import (ADMIN_TOKEN, CITY_ID, PII_KEY, PUBLIC_BASE_URL, PUBLIC_COMPUTE_MAX, PUBLIC_REQS_PER_MIN, PUBLIC_REROUTES_PER_MIN,
+                     SMS_PROVIDER, TELEGRAM_WEBHOOK_SECRET, WHATSAPP_ALERT_TEMPLATE, WHATSAPP_APP_SECRET, WHATSAPP_VERIFY_TOKEN,
+                     check_secrets)
 from .db import close_pool, conn, open_pool
 
 STATIC = Path(__file__).parent / "static"
@@ -33,6 +35,10 @@ OOPS = chat.text("Something went wrong on our side. Please send that again in a 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    # GUARD SEC-P0 S3: a public deployment never starts on a published default secret; checked before the database opens
+    weak = check_secrets()
+    if weak:
+        log.warning("default secrets in use (%s): fine on a machine nobody else can reach, refused once PUBLIC_BASE_URL is set", ", ".join(weak))
     open_pool()
     profiles.load()
     yield
@@ -53,6 +59,28 @@ def public_path_allowed(path: str) -> bool:
     return path in PUBLIC_PATHS or path.startswith(PUBLIC_PREFIXES)
 
 
+def _hostname(value: str) -> str:
+    """A Host value as a bare name: lower case, no port, no trailing dot. '[::1]:8080' -> '[::1]'."""
+    h = value.strip().lower()
+    if h.startswith("["):                                   # an IPv6 literal keeps its brackets
+        return h.split("]", 1)[0] + "]"
+    name, sep, port = h.rpartition(":")
+    if sep and port.isdigit():
+        h = name
+    return h.rstrip(".")
+
+
+def is_public_request(host: str | None, forwarded_host: str | None, public_host: str | None = None) -> bool:
+    """Whether a request came in through the public address.
+
+    It did when the Host header or any X-Forwarded-Host value names the public host, whatever port or case it is
+    written with. A header the client adds can therefore only narrow what the request reaches, never widen it."""
+    public = _hostname(_PUBLIC_HOST if public_host is None else public_host)
+    if not public:
+        return False
+    return any(_hostname(n) == public for n in [host or "", *(forwarded_host or "").split(",")])
+
+
 OPEN_PATHS = ("/login", "/v1/login", "/v1/logout", "/v1/session", "/healthz")
 PAGE_PATHS = ("/", "/console", "/brief", "/waze")
 
@@ -60,8 +88,9 @@ PAGE_PATHS = ("/", "/console", "/brief", "/waze")
 @app.middleware("http")
 async def public_surface(request: Request, call_next):
     path = request.url.path
-    host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "").split(",")[0].strip().lower()
-    if _PUBLIC_HOST and host == _PUBLIC_HOST and not (public_path_allowed(path) and request.method in ("GET", "POST", "HEAD")):
+    # GUARD SEC-P0 S2: Host OR any X-Forwarded-Host value decides; reading the forwarded header alone let a forged one unlock /login
+    if is_public_request(request.headers.get("host"), request.headers.get("x-forwarded-host")) \
+            and not (public_path_allowed(path) and request.method in ("GET", "POST", "HEAD")):
         return PlainTextResponse("Not found", status_code=404)
 
     # everything that is not public by design needs a signed-in session or the admin token
@@ -77,7 +106,59 @@ async def public_surface(request: Request, call_next):
     return await call_next(request)
 
 
+# Sent with every answer, including the 404 and 401 above (this wraps that middleware): the browser never guesses a
+# content type, no other site may put these pages in a frame, and a link out carries the origin only, never a trip path.
+BASELINE_HEADERS = {"X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "strict-origin-when-cross-origin"}
+
+
+@app.middleware("http")
+async def baseline_headers(request: Request, call_next):
+    res = await call_next(request)
+    for k, v in BASELINE_HEADERS.items():
+        res.headers.setdefault(k, v)
+    return res
+
+
 app.add_middleware(GZipMiddleware, minimum_size=1024)      # route geometry and the brief compress about five-fold
+
+
+# ---------------------------------------------------------------- route searches anyone can start
+
+# The pack, status and re-route addresses are open by design and each may run several route searches. Two brakes keep
+# them from taking every database connection: a count per route or trip, and a ceiling on how many run at once.
+# Both are per server process (estimates in config.py); a rate rule at the tunnel or proxy is the stronger control.
+_PUBLIC_RATE = auth.Window(PUBLIC_REQS_PER_MIN, 60)
+_REROUTE_RATE = auth.Window(PUBLIC_REROUTES_PER_MIN, 60)
+_COMPUTE = threading.BoundedSemaphore(PUBLIC_COMPUTE_MAX)
+
+
+def _is_admin(token: str | None) -> bool:
+    return bool(token) and secrets.compare_digest(token, ADMIN_TOKEN)
+
+
+def _caller(request: Request) -> str:
+    """Who is asking, for counting only: the address the tunnel reports, else the first forwarded address, else the
+    socket's. Team route ids can be guessed, so a team route is counted per caller: one caller cannot use up the
+    allowance of everyone on that route. (A trip is counted by its token, which only its rider holds.)"""
+    h = request.headers
+    return (h.get("cf-connecting-ip") or (h.get("x-forwarded-for") or "").split(",")[0] or (request.client.host if request.client else "?")).strip()[:64]
+
+
+@contextmanager
+def _public_compute(key: str, token: str | None, reroute: bool = False):
+    """Wrap one publicly reachable route search. The admin token (scripts, tests, a signed-in console) is not counted."""
+    # GUARD SEC-P0 S4: without these brakes twenty slow public requests hold the whole connection pool
+    if _is_admin(token):
+        yield
+        return
+    if not (_REROUTE_RATE if reroute else _PUBLIC_RATE).allow(key):
+        raise HTTPException(429, "too many requests for this route; try again in a minute", headers={"Retry-After": "60"})
+    if not _COMPUTE.acquire(blocking=False):
+        raise HTTPException(429, "busy; try again in a few seconds", headers={"Retry-After": "5"})
+    try:
+        yield
+    finally:
+        _COMPUTE.release()
 
 
 class LoginIn(BaseModel):
@@ -701,10 +782,14 @@ def review_resolve(review_id: int, body: ReviewIn, x_admin_token: Annotated[str 
 # ---------------------------------------------------------------- route packs (offline guidance)
 
 @app.get("/v1/packs/{route_id}")
-def pack_get(route_id: int, rebuild: bool = False):
-    """Up to three pre-computed routes for a saved team route, with turn lists and decision points."""
+def pack_get(route_id: int, request: Request, rebuild: bool = False, x_admin_token: Annotated[str | None, Header()] = None):
+    """Up to three pre-computed routes for a saved team route, with turn lists and decision points.
+    rebuild=true computes them again whatever is stored and is an admin action: route ids can be guessed."""
+    if rebuild:
+        _admin(x_admin_token)
     try:
-        return packs.get(route_id, rebuild)
+        with _public_compute(f"pack:{route_id}:{_caller(request)}", x_admin_token):
+            return packs.get(route_id, rebuild)
     except LookupError as e:
         raise HTTPException(404, str(e)) from None
     except (ValueError, routing.NoRoute) as e:
@@ -712,10 +797,11 @@ def pack_get(route_id: int, rebuild: bool = False):
 
 
 @app.get("/v1/packs/{route_id}/status")
-def pack_status(route_id: int):
+def pack_status(route_id: int, request: Request, x_admin_token: Annotated[str | None, Header()] = None):
     """Which of the pack's routes is best right now; stale=true means fetch the pack again."""
     try:
-        return packs.status(route_id)
+        with _public_compute(f"pack:{route_id}:{_caller(request)}", x_admin_token):
+            return packs.status(route_id)
     except LookupError as e:
         raise HTTPException(404, str(e)) from None
 
@@ -793,8 +879,10 @@ def short_link(token: str):
     """Opens the stored navigation link. Only links this server generated can be reached, and only to Google Maps
     directions or Waze's navigation address; the open is recorded against the alert."""
     with conn() as c:
-        row = c.execute("SELECT target_url FROM client.short_link WHERE token = %s AND expires_at > now()", (token,)).fetchone()
-        kind = maps.redirect_kind(row["target_url"], PUBLIC_BASE_URL) if row else None
+        # where a link leads is stored encrypted (it carries the destination); links made before that still open until they expire
+        row = c.execute("SELECT COALESCE(pgp_sym_decrypt(target_enc, %s), target_url) AS target_url FROM client.short_link "
+                        "WHERE token = %s AND expires_at > now()", (PII_KEY, token)).fetchone()
+        kind = maps.redirect_kind(row["target_url"], PUBLIC_BASE_URL) if row and row["target_url"] else None
         if kind is None:
             raise HTTPException(404, "link not found or expired")
         c.execute("UPDATE client.alert_sent SET opened_at = COALESCE(opened_at, now()), opened_in = COALESCE(opened_in, %s) "
@@ -870,8 +958,9 @@ class TripConfirmIn(BaseModel):
     yes: bool
 
 
-def _trip_or_404(c, token: str) -> dict:
-    t = packs._trip(c, token) if packs.valid_token(token) else None
+def _trip_or_404(c, token: str, cached: bool = False) -> dict:
+    """The trip a token names. cached=True also reads back the stored pack and its edges (only trip events need them)."""
+    t = packs._trip(c, token, cached) if packs.valid_token(token) else None
     if t is None:
         raise HTTPException(404, "trip not found")
     return t
@@ -902,9 +991,10 @@ def trip_manifest(token: str):
 
 
 @app.get("/v1/trips/{token}")
-def trip_pack(token: str, rebuild: bool = False):
+def trip_pack(token: str, rebuild: bool = False, x_admin_token: Annotated[str | None, Header()] = None):
     try:
-        return packs.trip_get(token, rebuild)
+        with _public_compute(f"trip:{token}", x_admin_token):
+            return packs.trip_get(token, rebuild)
     except LookupError as e:
         raise HTTPException(404, str(e)) from None
     except (ValueError, routing.NoRoute) as e:
@@ -912,9 +1002,10 @@ def trip_pack(token: str, rebuild: bool = False):
 
 
 @app.get("/v1/trips/{token}/status")
-def trip_status(token: str):
+def trip_status(token: str, x_admin_token: Annotated[str | None, Header()] = None):
     try:
-        return packs.trip_status(token)
+        with _public_compute(f"trip:{token}", x_admin_token):
+            return packs.trip_status(token)
     except LookupError as e:
         raise HTTPException(404, str(e)) from None
 
@@ -974,9 +1065,11 @@ def trip_feedback(token: str, body: TripFeedbackIn):
 
 
 @app.get("/v1/trips/{token}/reroute")
-def trip_reroute(token: str, lat: float = Query(..., ge=-90, le=90), lng: float = Query(..., ge=-180, le=180), avoid: str | None = None):
+def trip_reroute(token: str, lat: float = Query(..., ge=-90, le=90), lng: float = Query(..., ge=-180, le=180), avoid: str | None = None,
+                 x_admin_token: Annotated[str | None, Header()] = None):
     try:
-        return packs.trip_reroute(token, (lat, lng), _avoid(avoid))
+        with _public_compute(f"trip:{token}", x_admin_token, reroute=True):
+            return packs.trip_reroute(token, (lat, lng), _avoid(avoid))
     except LookupError as e:
         raise HTTPException(404, str(e)) from None
     except (ValueError, routing.NoRoute) as e:
@@ -984,9 +1077,11 @@ def trip_reroute(token: str, lat: float = Query(..., ge=-90, le=90), lng: float 
 
 
 @app.get("/v1/packs/{route_id}/reroute")
-def pack_reroute(route_id: int, lat: float = Query(..., ge=-90, le=90), lng: float = Query(..., ge=-180, le=180), avoid: str | None = None):
+def pack_reroute(route_id: int, request: Request, lat: float = Query(..., ge=-90, le=90), lng: float = Query(..., ge=-180, le=180),
+                 avoid: str | None = None, x_admin_token: Annotated[str | None, Header()] = None):
     try:
-        return packs.team_reroute(route_id, (lat, lng), _avoid(avoid))
+        with _public_compute(f"pack:{route_id}:{_caller(request)}", x_admin_token, reroute=True):
+            return packs.team_reroute(route_id, (lat, lng), _avoid(avoid))
     except LookupError as e:
         raise HTTPException(404, str(e)) from None
     except (ValueError, routing.NoRoute) as e:
@@ -1028,7 +1123,7 @@ class TripEventsIn(BaseModel):
 def trip_events(token: str, body: TripEventsIn):
     """Start, switch, leaving the route and arrival, sent by the page only when the rider agreed to share them."""
     with conn() as c:
-        t = _trip_or_404(c, token)
+        t = _trip_or_404(c, token, cached=True)
         return usage.record(c, t, body.events, packs.TRIP_PROFILE.get(t["profile"], "2W"))
 
 

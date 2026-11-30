@@ -6,11 +6,11 @@ a phone or an account and are run before a demo or a release.
 
 | Suite | Command | Needs | Count |
 | --- | --- | --- | --- |
-| Unit | `make test` | Python only | 183 |
-| SQL parse | `make test-sql` | Python only | 298 statements |
+| Unit | `make test` | Python only | 217 |
+| SQL parse | `make test-sql` | Python only | 367 statements |
 | Browser (preview data) | `make test-ui` | Playwright + Chromium | 42 |
 | Live end to end | `make test-live` | running stack with Hyderabad imported | 22 |
-| Database | `pytest -m db tests/integration` with `DETOUR_DB` set | a database with a network imported | 4 |
+| Database | `pytest -m db tests/integration` with `DETOUR_DB` set | a database with a network imported | 5 |
 
 ## 1. Advisory parsing (text to IR)
 
@@ -318,6 +318,16 @@ a phone or an account and are run before a demo or a release.
 | SC-03 | Names with HTML in the brief | escaped | Auto `test_email_html_is_table_based_and_escaped` |
 | SC-04 | Spoofed handle, look-alike account | not in the allow-list, never ingested | Manual |
 | SC-05 | Secrets | `.env` not in git; keys absent from logs | Manual: `git status`, `docker compose logs` grep |
+| SC-06 | A request for the public host carries a forged `X-Forwarded-Host` (or the host with a port, another case, a trailing dot) | still public: private paths answer 404 | Auto `test_public_surface.py::test_a_request_naming_the_public_host_anywhere_is_public`, `::test_a_forged_forwarded_host_does_not_unlock_private_paths` |
+| SC-07 | A trip's cached pack and its edge lists in the database | stored encrypted; the readable columns stay empty; the live route still opens | Auto db `test_trips_db.py::test_trip_page_data_alert_and_route_command` |
+| SC-08 | Where an alert link leads | stored encrypted; opens while alive (older readable links too); erased once expired; then 404 | Auto db `test_trips_db.py::test_alert_links_are_kept_encrypted_open_while_alive_and_are_forgotten_after` |
+| SC-09 | `PUBLIC_BASE_URL` set while `ADMIN_TOKEN`, `PII_KEY` or `PII_PEPPER` is a shipped default or empty | API and worker refuse to start and name it; without a public address they only warn | Auto `test_auth.py::test_neither_the_api_nor_the_worker_starts_public_on_default_secrets` |
+| SC-10 | `?rebuild=true` on a team pack without the admin token | 401 | Auto `test_public_surface.py::test_rebuilding_a_team_pack_needs_the_admin_token` |
+| SC-11 | Repeated public pack, status or re-route calls | 429 with `Retry-After` past the allowance per route and caller, or when too many run at once; another caller and the admin token are unaffected | Auto `test_public_surface.py::test_public_route_requests_are_counted_per_route_and_caller_and_the_admin_is_not_counted`, `::test_public_route_requests_wait_their_turn_when_the_server_is_busy` |
+| SC-12 | A feed or article address that is loopback, private, link-local (cloud metadata), not http(s), or a redirect to one | never requested; the source shows as failing | Auto `test_ingest.py::test_only_http_addresses_on_the_public_internet_may_be_fetched`, `::test_the_poller_never_asks_a_private_address_even_when_a_feed_sends_it_there` |
+| SC-13 | Map library tags on the route card and console; response headers | integrity hash and `crossorigin` on both tags; `nosniff`, `X-Frame-Options: DENY`, referrer policy on every answer | Auto `test_public_surface.py::test_the_map_library_is_pinned_by_hash_wherever_it_is_loaded`, `::test_every_response_carries_the_baseline_headers` |
+| SC-14 | The API container's user | not root | Manual: `docker compose run --rm api id -u` prints 10001 |
+| SC-15 | Rate limits behind the real tunnel; a page left open across the update; installed home-screen copy after the cache name change | callers counted separately; page recovers on reload; map still draws | Manual, on a phone |
 
 ## Correctness against outside evidence
 

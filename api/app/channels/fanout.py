@@ -39,8 +39,18 @@ def _latlng(s: str) -> tuple[float, float]:
 def _short_link(c, url: str) -> tuple[str, str]:
     """-> (token, link the user taps). Without a public base URL the Maps link is sent as it is."""
     token = secrets.token_urlsafe(8)
-    c.execute("INSERT INTO client.short_link (token, target_url) VALUES (%s, %s)", (token, url))
+    # GUARD SEC-P0 S1: a Maps or Waze link carries the trip's destination, so where a link leads is stored encrypted
+    c.execute("INSERT INTO client.short_link (token, target_enc) VALUES (%s, pgp_sym_encrypt(%s, %s))", (token, url, PII_KEY))
     return token, (f"{PUBLIC_BASE_URL}/r/{token}" if PUBLIC_BASE_URL else url)
+
+
+def forget_expired_links(c) -> int:
+    """An expired link can no longer be opened; where it led is erased instead of kept. The row stays, so the count of
+    alerts and which app each was opened in are unchanged."""
+    n = c.execute("UPDATE client.short_link SET target_url = NULL, target_enc = NULL "
+                  "WHERE expires_at <= now() AND (target_url IS NOT NULL OR target_enc IS NOT NULL)").rowcount
+    c.commit()
+    return n
 
 
 def _way_round(profile: str, o: tuple[float, float], d: tuple[float, float]) -> tuple[list[str], int | None, str]:

@@ -47,6 +47,31 @@ def forget(c, users: list[str], zones: list[int]) -> None:
     c.commit()
 
 
+def ridden_stretch(home: dict, work: dict, code: str = "2W", use_zones: bool = True) -> tuple[str, dict]:
+    """The longest stretch of one named road on the route this vehicle takes between the two points:
+    the road's name and the longest edge of that stretch (edge_id and its midpoint).
+
+    A test that puts "a report on the trip" or "a closure on the usual road" has to take the place from the trip.
+    The longest named road in a city need not be one the vehicle may use: in Hyderabad it is the Outer Ring Road, which
+    is closed to two-wheelers, so a scooter's trip between its two ends runs through the city, kilometres from it.
+    use_zones=True is the route a corridor is built from; use_zones=False is the usual route a pack compares against."""
+    from app import profiles, routing
+    edges = routing.route(profiles.get(code), (home["lat"], home["lng"]), (work["lat"], work["lng"]), use_zones=use_zones).edges
+    inner = edges[3:-3] if len(edges) > 12 else edges          # not the first or last stretches: a closure there can leave no way out
+    stretches: list[list[dict]] = []
+    last = None
+    for e in inner:
+        if e["name"] and e["name"] == last:
+            stretches[-1].append(e)
+        elif e["name"]:
+            stretches.append([e])
+        last = e["name"]
+    if not stretches:
+        pytest.skip("the route between the two points has no named road")
+    edge = max(max(stretches, key=lambda es: sum(x["length_m"] for x in es)), key=lambda x: x["length_m"])
+    return edge["name"], {"edge_id": int(edge["edge_id"]), "lat": float(edge["mid_lat"]), "lng": float(edge["mid_lng"])}
+
+
 def long_road(c) -> tuple[str, list[dict]]:
     """The longest named arterial and the midpoints of its segments, end to end."""
     road = c.execute("SELECT name FROM net.edge WHERE name IS NOT NULL AND highway_rank <= 4 GROUP BY name ORDER BY sum(length_m) DESC LIMIT 1").fetchone()["name"]

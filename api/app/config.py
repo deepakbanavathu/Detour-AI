@@ -48,3 +48,32 @@ ALERTS_PER_DAY = int(os.environ.get("ALERTS_PER_DAY", "4"))                  # 2
 CIFS_MIN_CONFIDENCE = float(os.environ.get("CIFS_MIN_CONFIDENCE", "0.75"))   # only zones at least this sure are published
 REPORTS_PER_DAY = int(os.environ.get("REPORTS_PER_DAY", "5"))
 CHECK_AFTER_MIN = int(os.environ.get("CHECK_AFTER_MIN", "20"))               # "still blocked?" this long after an alert
+
+# Route searches anyone can start (the pack, status and re-route addresses). Estimates, per server process: the live
+# route page asks for status once a minute, so 30 a minute per route or trip leaves room for reloads.
+PUBLIC_REQS_PER_MIN = int(os.environ.get("PUBLIC_REQS_PER_MIN", "30"))
+PUBLIC_REROUTES_PER_MIN = int(os.environ.get("PUBLIC_REROUTES_PER_MIN", "10"))
+PUBLIC_COMPUTE_MAX = int(os.environ.get("PUBLIC_COMPUTE_MAX", "8"))          # at once, of the pool's 20 connections
+
+# Values published in this repository. Anyone can read them, so they protect nothing once the server is public.
+DEFAULT_SECRETS = {
+    "ADMIN_TOKEN": {"change-me", "change-me-admin", "local-admin", ""},
+    "PII_KEY": {"dev-only-key-change-me", ""},
+    "PII_PEPPER": {"dev-only-pepper-change-me", ""},
+}
+
+
+def default_secrets(values: dict | None = None) -> list[str]:
+    """Names of the secrets still holding a published default (or nothing at all)."""
+    v = values if values is not None else {"ADMIN_TOKEN": ADMIN_TOKEN, "PII_KEY": PII_KEY, "PII_PEPPER": PII_PEPPER}
+    return [name for name, defaults in DEFAULT_SECRETS.items() if (v.get(name) or "") in defaults]
+
+
+def check_secrets(public_base: str | None = None, values: dict | None = None) -> list[str]:
+    """Called when the API or the worker starts. With a public address set, a default secret stops the start and the
+    error names it; on a machine nobody else can reach, the names are returned so the caller can say so."""
+    weak = default_secrets(values)
+    if weak and (PUBLIC_BASE_URL if public_base is None else public_base):
+        raise RuntimeError(f"PUBLIC_BASE_URL is set but {', '.join(weak)} still {'hold' if len(weak) > 1 else 'holds'} a default value. "
+                           "Set real random values in .env (python -c \"import secrets;print(secrets.token_urlsafe(32))\") and start again.")
+    return weak

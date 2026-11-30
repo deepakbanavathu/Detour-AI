@@ -294,13 +294,23 @@ def valid_token(token: str) -> bool:
     return bool(TOKEN_RE.match(token or ""))
 
 
-def _trip(c, token: str) -> dict | None:
-    return c.execute(
+def _trip(c, token: str, cached: bool = True) -> dict | None:
+    """The trip a token names, with its pins. cached=True also reads back the stored pack and its edge lists."""
+    # GUARD SEC-P0 S1: the pack holds the pins and the route from one to the other, so it is stored encrypted like them
+    t = c.execute(
         """
-        SELECT k.corr_id, k.sub_id, k.label, s.profile, k.pack, k.pack_edges, k.pack_built_at,
-               pgp_sym_decrypt(k.origin_enc, %s) AS o, pgp_sym_decrypt(k.dest_enc, %s) AS d
-        FROM client.corridor k JOIN client.subscriber s USING (sub_id) WHERE k.token = %s
-        """, (PII_KEY, PII_KEY, token)).fetchone()
+        SELECT k.corr_id, k.sub_id, k.label, s.profile, k.pack_built_at,
+               CASE WHEN %(cached)s THEN pgp_sym_decrypt(k.pack_enc, %(key)s) END AS pack,
+               CASE WHEN %(cached)s THEN pgp_sym_decrypt(k.pack_edges_enc, %(key)s) END AS pack_edges,
+               pgp_sym_decrypt(k.origin_enc, %(key)s) AS o, pgp_sym_decrypt(k.dest_enc, %(key)s) AS d
+        FROM client.corridor k JOIN client.subscriber s USING (sub_id) WHERE k.token = %(token)s
+        """, {"key": PII_KEY, "token": token, "cached": cached}).fetchone()
+    if t is None:
+        return None
+    t = dict(t)
+    for k in ("pack", "pack_edges"):
+        t[k] = json.loads(t[k]) if t[k] else None
+    return t
 
 
 def _ll(s: str) -> tuple[float, float]:
@@ -322,8 +332,9 @@ def trip_get(token: str, rebuild: bool = False) -> dict:
     pack, edges = compose(TRIP_NAME.get(t["label"], "Your trip"), TRIP_PROFILE.get(t["profile"], "2W"), _ll(t["o"]), _ll(t["d"]), "Start", "Destination")
     pack["token"], pack["trip"] = token, t["label"]
     with conn() as c:
-        c.execute("UPDATE client.corridor SET pack = %s::jsonb, pack_edges = %s::jsonb, pack_built_at = now() WHERE token = %s",
-                  (json.dumps(pack), json.dumps(edges), token))
+        c.execute("UPDATE client.corridor SET pack_enc = pgp_sym_encrypt(%s, %s), pack_edges_enc = pgp_sym_encrypt(%s, %s), "
+                  "pack = NULL, pack_edges = NULL, pack_built_at = now() WHERE token = %s",
+                  (json.dumps(pack), PII_KEY, json.dumps(edges), PII_KEY, token))
         c.commit()
     return pack
 
@@ -353,7 +364,7 @@ def trip_reroute(token: str, pos: tuple[float, float], avoid: list[int] | None =
     if not valid_token(token):
         raise LookupError("trip not found")
     with conn() as c:
-        t = _trip(c, token)
+        t = _trip(c, token, cached=False)
     if t is None:
         raise LookupError("trip not found")
     pack, _ = compose(TRIP_NAME.get(t["label"], "Your trip"), TRIP_PROFILE.get(t["profile"], "2W"), pos, _ll(t["d"]), "Where you are", "Destination", avoid=avoid)

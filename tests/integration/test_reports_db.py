@@ -8,6 +8,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from conftest import long_road, ridden_stretch
 
 pytestmark = pytest.mark.db
 
@@ -27,12 +28,12 @@ def test_report_answers_trust_and_feed(db):
     from app.channels import reports, store
     from app import zones
 
-    # the longest named arterial: its two ends are the trip, a point in the middle is the report
-    road = c.execute("""SELECT name FROM net.edge WHERE name IS NOT NULL AND highway_rank <= 4 GROUP BY name ORDER BY sum(length_m) DESC LIMIT 1""").fetchone()["name"]
-    pts = c.execute("""SELECT ST_Y(ST_LineInterpolatePoint(geom, 0.5)) lat, ST_X(ST_LineInterpolatePoint(geom, 0.5)) lng FROM net.edge
-                       WHERE name = %s ORDER BY ST_X(ST_StartPoint(geom)) + ST_Y(ST_StartPoint(geom))""", (road,)).fetchall()
+    # the two ends of the longest named arterial are the trip; the report is on the road a scooter really takes between
+    # them (not on the arterial itself: a two-wheeler may not be allowed on it, and then its trip never comes near)
+    _, pts = long_road(c)
     assert len(pts) >= 3, "the test needs a road of at least three segments"
-    home, work, spot = pts[0], pts[-1], pts[len(pts) // 2]
+    home, work = pts[0], pts[-1]
+    road, spot = ridden_stretch(home, work)
     tag = "pytest-" + uuid.uuid4().hex[:8]
     users = [f"{tag}-{k}" for k in "abc"]
     made_zones = []

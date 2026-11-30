@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from . import pipeline, zones
 from . import usage
 from .channels import fanout
-from .config import CITY_ID
+from .config import CITY_ID, check_secrets
 from .db import close_pool, conn, open_pool
 from .ingest import openmeteo, rss, tomtom, xapi
 from .ingest.text import advisory_sentences, relevant
@@ -144,6 +144,9 @@ def run_due(c) -> int:
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    weak = check_secrets()                                      # refuses a public deployment on a published default secret
+    if weak:
+        log.warning("default secrets in use (%s): fine on a machine nobody else can reach, refused once PUBLIC_BASE_URL is set", ", ".join(weak))
     open_pool()
     last_expire = 0.0
     last_skips = 0.0
@@ -153,6 +156,11 @@ def main() -> None:
                 run_due(c)
                 if time.monotonic() - last_expire > EXPIRE_EVERY_S:
                     log.info("expiry pass: %s", zones.expire(c))
+                    try:
+                        fanout.forget_expired_links(c)          # where an expired alert link led is not kept
+                    except Exception:
+                        c.rollback()
+                        log.exception("forgetting expired links failed")
                     last_expire = time.monotonic()
                 if time.monotonic() - last_skips > SKIPS_EVERY_S:
                     try:
