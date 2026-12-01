@@ -6,11 +6,11 @@ a phone or an account and are run before a demo or a release.
 
 | Suite | Command | Needs | Count |
 | --- | --- | --- | --- |
-| Unit | `make test` | Python only | 217 |
-| SQL parse | `make test-sql` | Python only | 369 statements |
+| Unit | `make test` | Python only | 222 |
+| SQL parse | `make test-sql` | Python only | 388 statements |
 | Browser (preview data) | `make test-ui` | Playwright + Chromium | 42 |
 | Live end to end | `make test-live` | running stack with Hyderabad imported | 22 |
-| Database | `pytest -m db tests/integration` with `DETOUR_DB` set | a database with a network imported | 7 |
+| Database | `pytest -m db tests/integration` with `DETOUR_DB` set | a database with a network imported | 34 |
 
 ## 1. Advisory parsing (text to IR)
 
@@ -71,6 +71,19 @@ a phone or an account and are run before a demo or a release.
 | RT-08 | Bad profile, bad coordinates, point far from any road, oversized bbox | 400 / 404 | Auto live `test_bad_inputs_are_rejected` |
 | RT-09 | Closed gate with a two-wheeler gap | car detours, scooter passes | Manual on the console (Roads tab, then Compare) |
 | RT-10 | Width override from a field measurement | profile mask changes, route changes | Manual: update `net.edge_dim`, recompute mask, route |
+| RT-12 | The nearest-road lookup that starts and ends every route, on a full city | answered from the spatial index (no read of every road, no sort), for a scooter and a truck | Auto db `test_routing_db.py::test_the_nearest_road_lookup_is_answered_from_the_spatial_index` |
+| RT-13 | The lookup for a point in the city, a second one, and a point outside the imported area | the nearest road the vehicle may use, checked against measuring every road; roads meeting at a junction count as equally near | Auto db `test_routing_db.py::test_the_lookup_returns_the_nearest_road_the_vehicle_may_use` |
+| RT-14 | A lane tag that is missing, empty, `0`, text, a list, or above 8 | no lane count for the first four; the first number for a list; capped at 8 | Auto db `test_network_dims_db.py::test_a_lane_tag_becomes_a_lane_count_only_when_it_holds_a_usable_number` (13 cases) |
+| RT-15 | Roads with no lane tag on a full city | none carries a lane count; none is 24.5 m wide unless its tag says 8 lanes; width is the class default and says so (`CLASS_DEFAULT`) | Auto db `test_network_dims_db.py::test_no_road_without_a_lane_tag_carries_a_lane_count`, `::test_an_inferred_width_follows_the_lanes_or_the_road_class_and_says_which` |
+| RT-16 | Median, filtering, alley and who-fits after the widths change | each follows the stored lanes and width on every edge | Auto db `test_network_dims_db.py::test_flags_and_who_fits_follow_the_stored_lanes_and_width` |
+| RT-17 | The import and migration 021 | the import calls the shared functions; the class default table is written once; no `LEAST` or `GREATEST` on a lane count | Auto `test_network_build_sql.py` (3 tests), `test_network_dims_db.py::test_every_road_class_has_a_default_width_and_small_streets_are_narrower_than_main_roads` |
+| RT-18 | A width from an OSM tag, a survey, telemetry or an accepted rider correction when migration 021 runs | unchanged | Manual: compare `net.edge_dim` with a copy taken before the migration, by `width_src` |
+| RT-19 | A network with a stray two-way road, a one-way spur that cannot be left, and a main part | only the main part counts; a second part counts once it has `min_part` junctions; the largest part always counts | Auto db `test_reach_db.py::test_the_largest_part_always_counts_and_a_road_that_cannot_be_left_never_does`, `::test_another_part_counts_once_it_is_large_enough` |
+| RT-20 | The stored record of which roads each vehicle can leave (`reach_mask`), on a full city | equals the rule applied to who-fits and one-way; never set where the vehicle does not fit; under 5% of roads cut off | Auto db `test_reach_db.py::test_the_stored_record_is_the_rule_applied_to_who_fits` |
+| RT-21 | A pin beside a road that joins nothing, beside a compound's internal roads, or (van, truck, bus) in a pocket inside private roads | a route from the nearest road the vehicle can leave, where there was "no path" before | Auto db `test_reach_db.py::test_a_pin_beside_a_road_that_cannot_be_left_still_gets_a_route` (six Hyderabad pins), `::test_on_any_city_a_pin_on_a_cut_off_road_snaps_to_a_road_in_the_network` |
+| RT-22 | Who fits a road changes (a rider correction, a width override) | the record is marked stale at once; the worker's periodic pass rebuilds it; a second pass does nothing | Auto db `test_reach_db.py::test_a_change_to_who_fits_makes_the_record_stale_and_the_refresh_the_worker_runs_rebuilds_it` |
+| RT-23 | A fresh import; the route lookup's statement | the import builds the record after who-fits is final; the lookup asks for both fit and reach and is still ordered by the point | Auto `test_network_build_sql.py::test_the_import_builds_the_connected_network_record_after_who_fits_is_final`, `::test_the_route_lookup_needs_the_road_to_fit_and_to_be_part_of_the_network` |
+| RT-24 | A pin far from any road the vehicle can leave; a database where the record was never built; a pocket made by a live closure | the route ends at the nearest connected road and the answer carries the distance (no limit); behaves as before the record existed; not covered, still "no path" | Manual: `GET /v1/route` and read `snap_to.dist_m`; set `reach_mask = 127` on a copy; close the only road into a street on the console |
 
 ## 5. Google Maps handoff
 

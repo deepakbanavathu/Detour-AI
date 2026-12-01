@@ -123,7 +123,8 @@ FROM (
   JOIN (
     SELECT way_id,
            tags->>'highway' AS hw, tags->>'name' AS name, tags->>'oneway' AS oneway_tag, tags->>'junction' AS junction,
-           LEAST(NULLIF(regexp_replace(COALESCE(tags->>'lanes',''), '[^0-9].*$', ''), '')::int, 8)::smallint AS lanes,
+           -- GUARD LANE-WIDTH: NULL without a usable tag (migration 021); LEAST(NULL, 8) is 8 and made every untagged road 8 lanes
+           net.lanes_from_tag(tags->>'lanes') AS lanes,
            CASE tags->>'highway'
              WHEN 'motorway' THEN 1 WHEN 'motorway_link' THEN 1 WHEN 'trunk' THEN 1 WHEN 'trunk_link' THEN 1
              WHEN 'primary' THEN 2 WHEN 'primary_link' THEN 2 WHEN 'secondary' THEN 3 WHEN 'secondary_link' THEN 3
@@ -167,10 +168,7 @@ JOIN osm.highway t ON t.way_id = e.osm_way_id
 CROSS JOIN LATERAL (
   SELECT COALESCE(net.parse_width(t.tags->>'width'),
                   e.lanes * 3.0 + 0.5,
-                  CASE e.highway
-                    WHEN 'motorway' THEN 14.0 WHEN 'trunk' THEN 14.0 WHEN 'primary' THEN 10.5 WHEN 'secondary' THEN 9.0
-                    WHEN 'tertiary' THEN 7.0 WHEN 'unclassified' THEN 5.0 WHEN 'residential' THEN 5.5
-                    WHEN 'living_street' THEN 3.5 WHEN 'service' THEN 3.0 ELSE 5.0 END)::real AS width_m,
+                  net.class_width(e.highway))::real AS width_m,          -- the class defaults live in migration 021
          CASE WHEN t.tags ? 'width' AND net.parse_width(t.tags->>'width') IS NOT NULL THEN 'OSM_TAG'
               WHEN e.lanes IS NOT NULL THEN 'LANES_INFER' ELSE 'CLASS_DEFAULT' END AS width_src
 ) w;
@@ -184,6 +182,10 @@ FROM net.edge e WHERE e.edge_id = d.edge_id;
 
 -- corrections riders reported and an operator accepted (width, no entry) go back onto the rebuilt edges
 DO $$ BEGIN IF to_regproc('net.apply_corrections') IS NOT NULL THEN PERFORM net.apply_corrections(); END IF; END $$;
+
+-- which edges each vehicle can leave (migration 022): built last, once who-fits is final, so a route never starts on
+-- a road that joins nothing for that vehicle
+DO $$ BEGIN IF to_regproc('net.recompute_reach') IS NOT NULL THEN PERFORM net.recompute_reach(); END IF; END $$;
 
 -- gate cut sets onto the new edge ids
 UPDATE net.gate g SET cut_set = COALESCE((

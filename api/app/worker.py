@@ -11,7 +11,7 @@ import os
 import time
 from datetime import datetime, timezone
 
-from . import pipeline, zones
+from . import pipeline, routing, zones
 from . import usage
 from .channels import fanout
 from .config import CITY_ID, check_secrets
@@ -161,6 +161,16 @@ def main() -> None:
                     except Exception:
                         c.rollback()
                         log.exception("forgetting expired links failed")
+                    try:
+                        c.commit()                              # the rebuild below is long: do not hold the pass's other work open
+                        started = time.monotonic()
+                        changed = routing.refresh_reach(c)      # which roads each vehicle can leave, after who-fits changed
+                        if changed is not None:
+                            c.commit()
+                            log.info("connected-network record rebuilt: %s edges changed in %.0f s", changed, time.monotonic() - started)
+                    except Exception:
+                        c.rollback()
+                        log.exception("rebuilding the connected-network record failed")
                     last_expire = time.monotonic()
                 if time.monotonic() - last_skips > SKIPS_EVERY_S:
                     try:

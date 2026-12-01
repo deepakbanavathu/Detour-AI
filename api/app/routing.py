@@ -107,25 +107,42 @@ def _edge_sql(p: Profile, bbox: tuple[float, float, float, float], use_zones: bo
     """
 
 
-def _snap(c, p: Profile, lat: float, lng: float) -> Snap:
-    """Nearest point on the nearest edge the profile may use, and the closer endpoint as the graph entry."""
-    row = c.execute(
-        """
+# GUARD ROUTE-PERF: order by the distance to the point itself, never to a joined column, or every edge is read and sorted
+_SNAP_SQL = """
         WITH q AS (SELECT ST_SetSRID(ST_MakePoint(%(lng)s, %(lat)s), 4326) AS p),
              e AS (
                SELECT e.edge_id, e.src, e.dst, e.geom
-               FROM net.edge e JOIN net.edge_dim d USING (edge_id), q
-               WHERE (d.static_mask & %(bit)s) > 0
-               ORDER BY e.geom <-> q.p
+               FROM net.edge e JOIN net.edge_dim d USING (edge_id)
+               -- GUARD SNAP-REACH: the vehicle must fit the road AND be able to leave it (reach_mask, migration 022), or a pin by a cut-off road gets no route
+               WHERE (d.static_mask & %(bit)s) > 0 AND (d.reach_mask & %(bit)s) > 0
+               ORDER BY e.geom <-> ST_SetSRID(ST_MakePoint(%(lng)s, %(lat)s), 4326)
                LIMIT 1)
         SELECT e.edge_id,
                CASE WHEN ST_LineLocatePoint(e.geom, q.p) < 0.5 THEN e.src ELSE e.dst END AS node_id,
                ST_Y(ST_ClosestPoint(e.geom, q.p)) AS lat, ST_X(ST_ClosestPoint(e.geom, q.p)) AS lng,
                ST_Distance(e.geom::geography, q.p::geography) AS dist_m
         FROM e, q
-        """,
-        {"lat": lat, "lng": lng, "bit": p.bit},
-    ).fetchone()
+"""
+
+
+def refresh_reach(c) -> int | None:
+    """Rebuild which edges each vehicle can leave (net.edge_dim.reach_mask) when who-fits has changed since it was
+    built. -> edges whose record changed, or None when it was current or the database predates the record.
+    Takes about half a minute on a full city, so the worker calls it; a request never does."""
+    try:
+        row = c.execute("SELECT dirty FROM net.reach_state").fetchone()
+    except psycopg.errors.UndefinedTable:
+        c.rollback()
+        return None
+    if not row or not row["dirty"]:
+        return None
+    c.execute("SET LOCAL statement_timeout = '15min'")          # the pool's 60 s limit is for requests
+    return int(c.execute("SELECT net.recompute_reach() AS n").fetchone()["n"])
+
+
+def _snap(c, p: Profile, lat: float, lng: float) -> Snap:
+    """Nearest point on the nearest edge the profile may use and can leave, and the closer endpoint as the graph entry."""
+    row = c.execute(_SNAP_SQL, {"lat": lat, "lng": lng, "bit": p.bit}).fetchone()
     if row is None:
         raise NoRoute("no road open to this profile near the point")
     return Snap(int(row["node_id"]), int(row["edge_id"]), float(row["lat"]), float(row["lng"]), float(row["dist_m"]))

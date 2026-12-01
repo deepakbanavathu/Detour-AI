@@ -246,11 +246,11 @@ in `verify/criteria.json`; the full guide, including what to collect and how to 
 
 | Command | What it runs |
 | --- | --- |
-| `make test` | 217 unit tests: advisory parser, normalization, Maps and Waze handoff, brief, packs, routing SQL, feed parsers, onboarding and report conversation, channel adapters, CIFS feed, trust and votes |
+| `make test` | 222 unit tests: advisory parser, normalization, Maps and Waze handoff, brief, packs, routing SQL, feed parsers, onboarding and report conversation, channel adapters, CIFS feed, trust and votes |
 | `make test-sql` | every SQL file and embedded statement through PostgreSQL's parser |
 | `make test-ui` | 42 browser tests of the console (routes, advisories, review, roads, feeds), brief and route card on preview data |
 | `make test-live` | 22 end-to-end tests against the running stack (skipped when it is down) |
-| `DETOUR_DB=... python -m pytest -m db tests/integration` | reports, answers, trust, the feed, a subscriber's trip, alert and ROUTE links, rider corrections, trip events and skipped stretches, and the place index build against the database; creates and removes its own rows |
+| `DETOUR_DB=... python -m pytest -m db tests/integration` | reports, answers, trust, the feed, a subscriber's trip, alert and ROUTE links, rider corrections, trip events and skipped stretches, the place index build, the nearest-road lookup, lane counts and widths, and which roads each vehicle can leave against the database; creates and removes its own rows |
 
 `pip install -r requirements-dev.txt` and `python -m playwright install chromium` set up the tools. GitHub Actions
 runs the first three on every push (`.github/workflows/tests.yml`). The scenario catalogue, with manual checks for
@@ -293,6 +293,13 @@ C to B is shut; D and E are the way round. The zone covers C to B only.
 - **Fit** is single file: a vehicle may use a lane at least its own width plus 0.4 m, one-way or two-way. On a two-way
   lane narrower than two of that vehicle side by side plus 0.4 m, travel time is multiplied by 1.5 (`NARROW_TWO_WAY_MULT`),
   because oncoming traffic has to wait. A 1.5 m gate gap is open to scooters and closed to cars.
+- **A route starts on a road the vehicle can leave.** Some roads a vehicle fits join nothing for it: a stray road in
+  the map, a compound's internal roads, a pocket inside gated-layout roads that vans, trucks and buses may not enter.
+  `net.edge_dim.reach_mask` records, per vehicle, the roads of the connected network (the largest part, and any other
+  part of 1,000 junctions or more), and a pin snaps to the nearest of those. It is built at import and rebuilt by the
+  worker within its five-minute pass after who-fits changes (about half a minute on Hyderabad). It reflects a normal
+  day: a pocket made by a live closure is not in it. There is no limit on how far the pin may be from that road; the
+  answer reports the distance.
 - **OSM access tags** close an edge per vehicle: the most specific key present decides (`motorcycle` for two-wheelers,
   `motorcar` for cars, `goods` for light trucks, `hgv` for trucks, `bus`/`psv` for buses, then `motor_vehicle`,
   `vehicle`, `access`). Only `no` closes; `private` gated layouts follow the layout rule and the gate cost.
