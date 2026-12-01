@@ -6,7 +6,7 @@ a phone or an account and are run before a demo or a release.
 
 | Suite | Command | Needs | Count |
 | --- | --- | --- | --- |
-| Unit | `make test` | Python only | 222 |
+| Unit | `make test` | Python only | 228 |
 | SQL parse | `make test-sql` | Python only | 388 statements |
 | Browser (preview data) | `make test-ui` | Playwright + Chromium | 42 |
 | Live end to end | `make test-live` | running stack with Hyderabad imported | 22 |
@@ -343,6 +343,18 @@ a phone or an account and are run before a demo or a release.
 | SC-13 | Map library tags on the route card and console; response headers | integrity hash and `crossorigin` on both tags; `nosniff`, `X-Frame-Options: DENY`, referrer policy on every answer | Auto `test_public_surface.py::test_the_map_library_is_pinned_by_hash_wherever_it_is_loaded`, `::test_every_response_carries_the_baseline_headers` |
 | SC-14 | The API container's user | not root | Manual: `docker compose run --rm api id -u` prints 10001 |
 | SC-15 | Rate limits behind the real tunnel; a page left open across the update; installed home-screen copy after the cache name change | callers counted separately; page recovers on reload; map still draws | Manual, on a phone |
+
+## 20. Code layout (docs/CODING_STANDARDS.md)
+
+| ID | Scenario | Expected | How |
+| --- | --- | --- | --- |
+| LY-01 | An endpoint is added to `main.py` | refused: main holds start-up and middleware only | Auto `test_app_layout.py::test_main_holds_start_up_and_middleware_and_no_endpoint` |
+| LY-02 | A router module is added | it defines `router` and is registered exactly once | Auto `test_app_layout.py::test_every_router_module_is_registered_once` |
+| LY-03 | A router imports `main` or another router | refused: shared code goes in `deps.py` | Auto `test_app_layout.py::test_a_router_imports_neither_main_nor_another_router` |
+| LY-04 | A relative import in a router, including one written inside a handler | resolves to a real module (`from .channels` inside a router means the router package, not `app/channels`) | Auto `test_app_layout.py::test_every_relative_import_in_a_router_resolves_even_one_written_inside_a_function` |
+| LY-05 | The brakes on public route searches | one copy, in `deps.py`; routers read it, never copy it | Auto `test_app_layout.py::test_the_brakes_on_public_route_searches_exist_once` |
+| LY-06 | A router holds SQL | `scripts/check_sql.py` scans every router module | Auto `test_app_layout.py::test_the_sql_checker_reads_every_router` |
+| LY-07 | Endpoints are moved between modules | the API description, the route set, and which handler answers each sample URL are unchanged | Manual: save `app.openapi()` and the route table before and after and compare |
 
 ## Correctness against outside evidence
 

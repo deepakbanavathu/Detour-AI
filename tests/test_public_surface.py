@@ -74,9 +74,9 @@ def test_rebuilding_a_team_pack_needs_the_admin_token(client):
 
 
 def test_public_route_requests_are_counted_per_route_and_caller_and_the_admin_is_not_counted(client, monkeypatch):
-    from app import auth, main
-    monkeypatch.setattr(main.packs, "status", lambda route_id: {"best": "A"})
-    monkeypatch.setattr(main, "_PUBLIC_RATE", auth.Window(3, 60))
+    from app import auth, deps, main, packs
+    monkeypatch.setattr(packs, "status", lambda route_id: {"best": "A"})
+    monkeypatch.setattr(deps, "_PUBLIC_RATE", auth.Window(3, 60))
     codes = [client.get("/v1/packs/7/status", headers={"host": PUBLIC}).status_code for _ in range(5)]
     assert codes == [200, 200, 200, 429, 429]
     assert client.get("/v1/packs/8/status", headers={"host": PUBLIC}).status_code == 200            # another route has its own count
@@ -90,10 +90,10 @@ def test_public_route_requests_are_counted_per_route_and_caller_and_the_admin_is
 def test_public_route_requests_wait_their_turn_when_the_server_is_busy(client, monkeypatch):
     import threading
 
-    from app import main
-    monkeypatch.setattr(main.packs, "status", lambda route_id: {"best": "A"})
+    from app import deps, packs
+    monkeypatch.setattr(packs, "status", lambda route_id: {"best": "A"})
     busy = threading.BoundedSemaphore(1)
-    monkeypatch.setattr(main, "_COMPUTE", busy)
+    monkeypatch.setattr(deps, "_COMPUTE", busy)
     busy.acquire()                                                # someone else's search holds the only place
     r = client.get("/v1/packs/7/status", headers={"host": PUBLIC})
     assert r.status_code == 429 and r.headers["retry-after"]

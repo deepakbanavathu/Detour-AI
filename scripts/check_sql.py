@@ -26,10 +26,12 @@ def norm(q: str) -> str:
     return q.replace("{', '.join(sets)}", "updated_at = now()").replace("{col}", "home_enc").replace("{reachable}", "true")
 
 
-from app import brief, cifs, feedback, gazetteer, main, packs, pipeline, profiles, routing, usage, worker, zones  # noqa: E402
+from app import brief, cifs, deps, feedback, gazetteer, packs, pipeline, profiles, routing, usage, worker, zones  # noqa: E402
+from app import routers  # noqa: E402
 from app.channels import fanout, reports, store  # noqa: E402
 
-for mod in (brief, feedback, gazetteer, main, packs, pipeline, usage, worker, zones, fanout, store, reports):
+ROUTERS = (routers.admin, routers.channels, routers.packs, routers.pages, routers.places, routers.routes, routers.trips, routers.zones)   # every module under api/app/routers
+for mod in (brief, feedback, gazetteer, deps, *ROUTERS, packs, pipeline, usage, worker, zones, fanout, store, reports):
     src = inspect.getsource(mod)
     blocks = [m.group(1) for m in re.finditer(r'"""\n(\s+(?:SELECT|INSERT|UPDATE|WITH)\b.*?)"""', src, re.S)]
     blocks += [m.group(1) for m in re.finditer(r'execute\(\s*f?"((?:SELECT|UPDATE|INSERT|WITH)[^"\n]+)"\s*[,)]', src)]

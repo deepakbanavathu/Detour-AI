@@ -95,11 +95,14 @@ def test_alert_links_are_kept_encrypted_open_while_alive_and_are_forgotten_after
     """Where an alert link leads carries the trip's destination. It is stored encrypted, opens through /r/<token>
     while the link is alive, and is erased once the link has expired."""
     c = db
-    from app import main, maps
+    from fastapi import HTTPException
+
+    from app import maps
+    from app.routers import trips as trip_routes
     from app.channels import fanout
     from app.config import PII_KEY
     monkeypatch.setattr(fanout, "PUBLIC_BASE_URL", BASE)
-    monkeypatch.setattr(main, "PUBLIC_BASE_URL", BASE)
+    monkeypatch.setattr(trip_routes, "PUBLIC_BASE_URL", BASE)
     dest = (17.4126, 78.448)
     targets = [f"{BASE}/go/0123456789abcdef0123456789abcdef", maps.maps_url("2W", dest, []), maps.waze_url(dest)]
     older = "pytest-" + uuid.uuid4().hex[:10]                           # a link made before this change: its target is still readable
@@ -117,8 +120,8 @@ def test_alert_links_are_kept_encrypted_open_while_alive_and_are_forgotten_after
         assert all(b"17.41" not in bytes(r["target_enc"]) and b"google" not in bytes(r["target_enc"]) for r in rows)
         assert {r["token"]: r["target"] for r in rows} == dict(zip(tokens, targets, strict=True))
 
-        assert [main.short_link(t).headers["location"] for t in tokens] == targets          # each still opens where it should
-        assert main.short_link(older).headers["location"] == targets[2]                     # and so does the older kind, until it expires
+        assert [trip_routes.short_link(t).headers["location"] for t in tokens] == targets          # each still opens where it should
+        assert trip_routes.short_link(older).headers["location"] == targets[2]                     # and so does the older kind, until it expires
 
         c.execute("UPDATE client.short_link SET expires_at = now() - interval '1 minute' WHERE token = ANY(%s)", ([tokens[1], tokens[2], older],))
         c.commit()
@@ -127,8 +130,8 @@ def test_alert_links_are_kept_encrypted_open_while_alive_and_are_forgotten_after
                 c.execute("SELECT token, target_url, target_enc FROM client.short_link WHERE token = ANY(%s)", (tokens + [older],)).fetchall()}
         assert left == {tokens[0]: (None, True), tokens[1]: (None, False), tokens[2]: (None, False), older: (None, False)}
         for gone in (tokens[1], older, "no-such-token"):
-            with pytest.raises(main.HTTPException) as e:
-                main.short_link(gone)
+            with pytest.raises(HTTPException) as e:
+                trip_routes.short_link(gone)
             assert e.value.status_code == 404
         assert fanout.forget_expired_links(c) >= 0                                          # nothing left to erase is not an error
     finally:

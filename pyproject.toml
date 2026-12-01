@@ -1,0 +1,4 @@
+# Lint rules, in one place. CI and local runs both call: ruff check api/app tests scripts verify
+[tool.ruff.lint]
+select = ["E", "F", "B"]
+ignore = ["E501", "E402"]

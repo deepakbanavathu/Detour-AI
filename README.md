@@ -246,7 +246,7 @@ in `verify/criteria.json`; the full guide, including what to collect and how to 
 
 | Command | What it runs |
 | --- | --- |
-| `make test` | 222 unit tests: advisory parser, normalization, Maps and Waze handoff, brief, packs, routing SQL, feed parsers, onboarding and report conversation, channel adapters, CIFS feed, trust and votes |
+| `make test` | 228 unit tests: advisory parser, normalization, Maps and Waze handoff, brief, packs, routing SQL, feed parsers, onboarding and report conversation, channel adapters, CIFS feed, trust and votes |
 | `make test-sql` | every SQL file and embedded statement through PostgreSQL's parser |
 | `make test-ui` | 42 browser tests of the console (routes, advisories, review, roads, feeds), brief and route card on preview data |
 | `make test-live` | 22 end-to-end tests against the running stack (skipped when it is down) |
@@ -333,7 +333,9 @@ Answer N to stop after the files are in place without committing. Running it twi
 ```
 db/            Dockerfile (PostGIS + pgRouting + h3 + Timescale), migrate.sh, migrations/*.sql
 import/        detour.lua (osm2pgsql flex), import_osm.sh, build_network.sql, build_gazetteer.sql, build_turns.sql
-api/app/       main.py (endpoints), routing.py, maps.py, gazetteer.py, ir.py, zones.py, static/console.html
+api/app/       main.py (start-up, middleware), routers/ (endpoints, one module per API area), deps.py (shared by routers),
+               routing.py, maps.py, gazetteer.py, ir.py, zones.py, static/console.html
+docs/          CODING_STANDARDS.md (names, layout, SQL and test rules), TEST_SCENARIOS.md
 scripts/       smoke.sh
 ```
 

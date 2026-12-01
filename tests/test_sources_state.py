@@ -1,7 +1,7 @@
 """The one-word state the console shows for each feed."""
 from datetime import datetime, timezone
 
-from app.main import source_state
+from app.routers.admin import source_state
 
 NOW = datetime.now(timezone.utc)
 
