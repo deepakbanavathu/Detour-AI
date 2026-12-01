@@ -29,7 +29,7 @@ echo "== 4/5 build net.* from osm.*"
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$(dirname "$0")/build_network.sql"
 
 echo "== 5/5 build the gazetteer from osm.*"
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$(dirname "$0")/build_gazetteer.sql"
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 --single-transaction -f "$(dirname "$0")/build_gazetteer.sql"
 
 echo "== done"
 psql "$DATABASE_URL" -tAc "SELECT 'nodes '||count(*) FROM net.node UNION ALL SELECT 'edges '||count(*) FROM net.edge"

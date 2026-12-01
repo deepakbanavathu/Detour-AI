@@ -7,10 +7,10 @@ a phone or an account and are run before a demo or a release.
 | Suite | Command | Needs | Count |
 | --- | --- | --- | --- |
 | Unit | `make test` | Python only | 217 |
-| SQL parse | `make test-sql` | Python only | 367 statements |
+| SQL parse | `make test-sql` | Python only | 369 statements |
 | Browser (preview data) | `make test-ui` | Playwright + Chromium | 42 |
 | Live end to end | `make test-live` | running stack with Hyderabad imported | 22 |
-| Database | `pytest -m db tests/integration` with `DETOUR_DB` set | a database with a network imported | 5 |
+| Database | `pytest -m db tests/integration` with `DETOUR_DB` set | a database with a network imported | 7 |
 
 ## 1. Advisory parsing (text to IR)
 
@@ -54,6 +54,8 @@ a phone or an account and are run before a demo or a release.
 | ZN-04 | Two sources, same stretch | merged into one zone, corroborations 2, candidate becomes active | Manual: paste the same advisory from two handles |
 | ZN-05 | Lifted advisory near an active zone | zone refuted, edges reopened | Manual: paste "traffic restored at X" |
 | ZN-06 | Expiry pass | DECAYING in the last 30 min, EXPIRED after `valid_to`, edges re-projected | Manual: `POST /v1/admin/zones/expire` after shortening `valid_to` |
+| PZ-B1 | The place index build on a full city, with an area that arrived without a geometry | finishes inside 120 s; every class present; every feature has an alias; every stretch of a named road is linked; the geometry-less area is left out; the database is unchanged afterwards | Auto db `test_gazetteer_build_db.py::test_the_place_index_builds_whole_in_time_and_skips_an_area_without_geometry` |
+| PZ-B2 | The build is interrupted or fails half-way | the previous index stays in place (the import and `make gazetteer` run it as one transaction) | Manual: stop `make gazetteer` mid-run, then count `geo.gazetteer_alias` |
 
 ## 4. Routing
 

@@ -1,5 +1,7 @@
 -- Builds geo.gazetteer and geo.gazetteer_alias from the osm2pgsql flex tables, and links net.edge.road_gaz_id.
 -- Re-runnable: replaces gazetteer content (aliases cascade). Run after build_network.sql.
+-- Run it with psql --single-transaction (import_osm.sh and `make gazetteer` do): the script empties the index first,
+-- so a run that stops half-way must leave the previous index in place, not road names with no aliases.
 
 \timing on
 SET work_mem = '512MB';
@@ -27,13 +29,17 @@ INSERT INTO geo.gazetteer (city_id, canonical, feature_class, geom, h3_r8, osm_t
 SELECT 1, canonical, 'ROAD', geom, h3_lat_lng_to_cell(ST_Centroid(geom), 8), 'w', 0
 FROM merged;
 
--- link edges to their road feature
+-- link edges to their road feature: each named way joins the one ROAD row that carries its normalised name
+-- GUARD GAZ-BUILD: one join, never a lookup per way; the per-way scan took about an hour on a full city
 UPDATE net.edge e
-SET road_gaz_id = g.gaz_id
-FROM osm.highway h
-JOIN geo.gazetteer g ON g.feature_class = 'ROAD' AND g.canonical = (
-  SELECT min(h2.tags->>'name') FROM osm.highway h2 WHERE geo.norm_name(h2.tags->>'name') = geo.norm_name(h.tags->>'name'))
-WHERE e.osm_way_id = h.way_id AND h.tags ? 'name';
+SET road_gaz_id = w.gaz_id
+FROM (
+  SELECT h.way_id, g.gaz_id
+  FROM osm.highway h
+  JOIN geo.gazetteer g ON g.feature_class = 'ROAD' AND geo.norm_name(g.canonical) = geo.norm_name(h.tags->>'name')
+  WHERE h.tags ? 'name'
+) w
+WHERE e.osm_way_id = w.way_id;
 
 -- 2. UNDERPASS / FLYOVER / BRIDGE: named ways with tunnel / bridge tags, one feature per name ---------
 WITH named AS (
@@ -59,7 +65,9 @@ FROM osm.place_point WHERE kind IN ('JUNCTION','SIGNAL','LANDMARK') AND geo.norm
 INSERT INTO geo.gazetteer (city_id, canonical, feature_class, geom, h3_r8, osm_type, osm_id, popularity)
 SELECT 1, name, 'AREA', ST_Multi(geom), h3_lat_lng_to_cell(ST_Centroid(geom), 8), osm_type::char(1), osm_id,
        CASE kind WHEN 'PLACE' THEN 1.0 WHEN 'BOUNDARY' THEN 0.8 ELSE 0.5 END
-FROM osm.place_area WHERE geo.norm_name(name) IS NOT NULL;
+FROM osm.place_area
+-- GUARD GAZ-BUILD: an area osm2pgsql could not assemble arrives with no geometry; one such row stopped the whole build
+WHERE geo.norm_name(name) IS NOT NULL AND geom IS NOT NULL;
 
 INSERT INTO geo.gazetteer (city_id, canonical, feature_class, geom, h3_r8, osm_type, osm_id, popularity)
 SELECT 1, p.name, 'AREA', p.geom, h3_lat_lng_to_cell(p.geom, 8), 'n', p.node_id, 1.0
@@ -67,23 +75,30 @@ FROM osm.place_point p
 WHERE p.kind = 'PLACE' AND geo.norm_name(p.name) IS NOT NULL
   AND NOT EXISTS (SELECT 1 FROM geo.gazetteer g WHERE g.feature_class = 'AREA' AND geo.norm_name(g.canonical) = geo.norm_name(p.name));
 
--- 5. Aliases: canonical name, alt/old names, local-script names (as typed), and the no-suffix form ---------
+-- the planner must know the index was just refilled: with the statistics of the emptied table the alias joins take 30 times longer
+ANALYZE geo.gazetteer;
+
+-- 5. Aliases: canonical name, alt/old names, and the no-suffix form (local-script names are not loaded yet) ---------
+-- GUARD GAZ-BUILD: each source is joined once; a scan of osm.highway per gazetteer row took over five minutes
 INSERT INTO geo.gazetteer_alias (alias, gaz_id, weight)
-SELECT DISTINCT ON (a.alias, g.gaz_id) a.alias, g.gaz_id, a.weight
-FROM geo.gazetteer g
-CROSS JOIN LATERAL (
-  SELECT geo.norm_name(g.canonical) AS alias, 1.0::real AS weight
+SELECT DISTINCT ON (a.alias, a.gaz_id) a.alias, a.gaz_id, a.weight
+FROM (
+  SELECT geo.norm_name(g.canonical) AS alias, g.gaz_id, 1.0::real AS weight FROM geo.gazetteer g
   UNION ALL
-  SELECT geo.norm_name(regexp_replace(g.canonical, '\s+(road|junction|flyover|underpass|circle|cross roads|x roads|signal|main road)$', '', 'i')), 0.9
+  SELECT geo.norm_name(regexp_replace(g.canonical, '\s+(road|junction|flyover|underpass|circle|cross roads|x roads|signal|main road)$', '', 'i')), g.gaz_id, 0.9
+  FROM geo.gazetteer g
   UNION ALL
-  SELECT geo.norm_name(h.tags->>'alt_name'), 0.8 FROM osm.highway h WHERE g.osm_type = 'w' AND h.tags->>'name' = g.canonical AND h.tags ? 'alt_name'
+  SELECT geo.norm_name(h.tags->>'alt_name'), g.gaz_id, 0.8
+  FROM osm.highway h JOIN geo.gazetteer g ON g.osm_type = 'w' AND g.canonical = h.tags->>'name' WHERE h.tags ? 'alt_name'
   UNION ALL
-  SELECT geo.norm_name(h.tags->>'old_name'), 0.7 FROM osm.highway h WHERE g.osm_type = 'w' AND h.tags->>'name' = g.canonical AND h.tags ? 'old_name'
+  SELECT geo.norm_name(h.tags->>'old_name'), g.gaz_id, 0.7
+  FROM osm.highway h JOIN geo.gazetteer g ON g.osm_type = 'w' AND g.canonical = h.tags->>'name' WHERE h.tags ? 'old_name'
   UNION ALL
-  SELECT geo.norm_name(p.tags->>'alt_name'), 0.8 FROM osm.place_point p WHERE g.osm_type = 'n' AND p.node_id = g.osm_id AND p.tags ? 'alt_name'
+  SELECT geo.norm_name(p.tags->>'alt_name'), g.gaz_id, 0.8
+  FROM osm.place_point p JOIN geo.gazetteer g ON g.osm_type = 'n' AND g.osm_id = p.node_id WHERE p.tags ? 'alt_name'
 ) a
 WHERE a.alias IS NOT NULL AND length(a.alias) >= 3
-ORDER BY a.alias, g.gaz_id, a.weight DESC
+ORDER BY a.alias, a.gaz_id, a.weight DESC
 ON CONFLICT DO NOTHING;
 
 ANALYZE geo.gazetteer; ANALYZE geo.gazetteer_alias;

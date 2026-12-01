@@ -21,7 +21,7 @@ import:        ## PBF=data/x.osm.pbf  (needs osmium + osm2pgsql on the host, or 
 	DATABASE_URL="$(DB_URL)" ./import/import_osm.sh "$(PBF)"
 
 gazetteer:     ## rebuild geo.gazetteer from the loaded osm.* tables (import does this already)
-	psql "$(DB_URL)" -v ON_ERROR_STOP=1 -f import/build_gazetteer.sql
+	psql "$(DB_URL)" -v ON_ERROR_STOP=1 --single-transaction -f import/build_gazetteer.sql
 
 turns:         ## optional: net.turn for GraphHopper (slow, millions of rows)
 	psql "$(DB_URL)" -v ON_ERROR_STOP=1 -f import/build_turns.sql
