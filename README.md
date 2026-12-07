@@ -246,11 +246,11 @@ in `verify/criteria.json`; the full guide, including what to collect and how to 
 
 | Command | What it runs |
 | --- | --- |
-| `make test` | 230 unit tests: advisory parser, normalization, Maps and Waze handoff, brief, packs, routing SQL, feed parsers, onboarding and report conversation, channel adapters, CIFS feed, trust and votes |
+| `make test` | 237 unit tests: advisory parser, normalization, Maps and Waze handoff, brief, packs, routing SQL, feed parsers, onboarding and report conversation, channel adapters, CIFS feed, trust and votes |
 | `make test-sql` | every SQL file and embedded statement through PostgreSQL's parser |
 | `make test-ui` | 42 browser tests of the console (routes, advisories, review, roads, feeds), brief and route card on preview data |
 | `make test-live` | 22 end-to-end tests against the running stack (skipped when it is down) |
-| `DETOUR_DB=... python -m pytest -m db tests/integration` | reports, answers, trust, the feed, a subscriber's trip, alert and ROUTE links, rider corrections, trip events and skipped stretches, the place index build, the nearest-road lookup, lane counts and widths, and which roads each vehicle can leave against the database; creates and removes its own rows |
+| `DETOUR_DB=... python -m pytest -m db tests/integration` | reports, answers, trust, the feed, a subscriber's trip, alert and ROUTE links, rider corrections, trip events and skipped stretches, the place index build, the nearest-road lookup, lane counts and widths, which roads each vehicle can leave, and place search against its answer sheet, against the database; creates and removes its own rows |
 
 `pip install -r requirements-dev.txt` and `python -m playwright install chromium` set up the tools. GitHub Actions
 runs the first three on every push (`.github/workflows/tests.yml`). The scenario catalogue, with manual checks for
@@ -335,7 +335,8 @@ db/            Dockerfile (PostGIS + pgRouting + h3 + Timescale), migrate.sh, mi
 import/        detour.lua (osm2pgsql flex), import_osm.sh, build_network.sql, build_gazetteer.sql, build_turns.sql
 api/app/       main.py (start-up, middleware), routers/ (endpoints, one module per API area), deps.py (shared by routers),
                routing.py, maps.py, gazetteer.py, ir.py, zones.py, static/console.html
-docs/          CODING_STANDARDS.md (names, layout, SQL and test rules), TEST_SCENARIOS.md
+docs/          CODING_STANDARDS.md (names, layout, SQL and test rules), TEST_SCENARIOS.md, SEARCH_SCORE.md (how well place search does today)
+tests/data/    search_queries.csv (100 things a person might type and the place each should find), search_baseline.json
 scripts/       smoke.sh
 ```
 

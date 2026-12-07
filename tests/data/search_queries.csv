@@ -1,0 +1,101 @@
+query,expected,lat,lng,within_m,group,source
+ameerpet,Ameerpet,17.43750,78.44825,2000,whole name,osm-index
+madhapur,Madhapur,17.44089,78.39163,2000,whole name,osm-index
+gachibowli,Gachibowli,17.44362,78.35196,2000,whole name,osm-index
+kukatpally,Kukatpally,17.49308,78.40544,2000,whole name,osm-index
+banjara hills,Banjara Hills,17.41775,78.43990,2000,whole name,osm-index
+jubilee hills,Jubilee Hills,17.43084,78.41029,2000,whole name,osm-index
+begumpet,Begumpet,17.44619,78.46302,2000,whole name,osm-index
+secunderabad,Secunderabad,17.43372,78.50068,2000,whole name,osm-index
+dilsukhnagar,Dilsukhnagar,17.36880,78.52470,2000,whole name,memory
+uppal,Uppal,17.40251,78.56126,2000,whole name,osm-index
+miyapur,Miyapur,17.49816,78.35676,2000,whole name,osm-index
+kondapur,Kondapur,17.45879,78.37306,2000,whole name,osm-index
+mehdipatnam,Mehdipatnam,17.39426,78.43425,2000,whole name,osm-index
+tolichowki,Tolichowki,17.40029,78.41181,2000,whole name,osm-index
+abids,Abids,17.38948,78.47718,2000,whole name,osm-index
+koti,Koti,17.38473,78.48366,2000,whole name,osm-index
+nampally,Nampally,17.39185,78.46601,2000,whole name,osm-index
+somajiguda,Somajiguda,17.42551,78.45852,2000,whole name,osm-index
+panjagutta,Panjagutta,17.42542,78.45175,2000,whole name,osm-index
+tarnaka,Tarnaka,17.42840,78.53800,2000,whole name,memory
+malkajgiri,Malkajgiri,17.45118,78.53690,2000,whole name,osm-index
+kompally,Kompally,17.53500,78.48600,2000,whole name,memory
+shamshabad,Shamshabad,17.26114,78.39319,2000,whole name,osm-index
+attapur,Attapur,17.36722,78.43073,2000,whole name,osm-index
+manikonda,Manikonda,17.40371,78.37661,2000,whole name,osm-index
+khairatabad,Khairatabad,17.41177,78.46220,2000,whole name,osm-index
+himayatnagar,Himayatnagar,17.40100,78.48500,2000,whole name,memory
+erragadda,Erragadda,17.44880,78.43561,2000,whole name,osm-index
+narayanguda,Narayanguda,17.39812,78.48850,2000,whole name,osm-index
+kacheguda,Kacheguda,17.39042,78.49781,2000,whole name,osm-index
+amee,Ameerpet,17.43750,78.44825,2000,first letters,osm-index
+madha,Madhapur,17.44089,78.39163,2000,first letters,osm-index
+gach,Gachibowli,17.44362,78.35196,2000,first letters,osm-index
+kuka,Kukatpally,17.49308,78.40544,2000,first letters,osm-index
+banj,Banjara Hills,17.41775,78.43990,2000,first letters,osm-index
+jubi,Jubilee Hills,17.43084,78.41029,2000,first letters,osm-index
+begu,Begumpet,17.44619,78.46302,2000,first letters,osm-index
+secu,Secunderabad,17.43372,78.50068,2000,first letters,osm-index
+dils,Dilsukhnagar,17.36880,78.52470,2000,first letters,memory
+miya,Miyapur,17.49816,78.35676,2000,first letters,osm-index
+kond,Kondapur,17.45879,78.37306,2000,first letters,osm-index
+mehd,Mehdipatnam,17.39426,78.43425,2000,first letters,osm-index
+toli,Tolichowki,17.40029,78.41181,2000,first letters,osm-index
+panj,Panjagutta,17.42542,78.45175,2000,first letters,osm-index
+khai,Khairatabad,17.41177,78.46220,2000,first letters,osm-index
+hitech city,HITEC City,17.45081,78.38345,2000,other spelling,osm-index
+hi tech city,HITEC City,17.45081,78.38345,2000,other spelling,osm-index
+hightech city,HITEC City,17.45081,78.38345,2000,other spelling,osm-index
+punjagutta,Panjagutta,17.42542,78.45175,2000,other spelling,osm-index
+secundrabad,Secunderabad,17.43372,78.50068,2000,other spelling,osm-index
+kukatpalli,Kukatpally,17.49308,78.40544,2000,other spelling,osm-index
+gachibowly,Gachibowli,17.44362,78.35196,2000,other spelling,osm-index
+dilshuknagar,Dilsukhnagar,17.36880,78.52470,2000,other spelling,memory
+begampet,Begumpet,17.44619,78.46302,2000,other spelling,osm-index
+madapur,Madhapur,17.44089,78.39163,2000,other spelling,osm-index
+ameerpeth,Ameerpet,17.43750,78.44825,2000,other spelling,osm-index
+tolichoki,Tolichowki,17.40029,78.41181,2000,other spelling,osm-index
+mehidipatnam,Mehdipatnam,17.39426,78.43425,2000,other spelling,osm-index
+jublee hills,Jubilee Hills,17.43084,78.41029,2000,other spelling,osm-index
+banjarahills,Banjara Hills,17.41775,78.43990,2000,other spelling,osm-index
+kphb,KPHB,17.49300,78.39900,2000,short form,memory
+jntu,JNTU,17.49330,78.39140,800,short form,memory
+lb nagar,L B Nagar,17.34570,78.55220,2000,short form,memory
+sr nagar,S R Nagar,17.44100,78.44200,2000,short form,memory
+hcu,University of Hyderabad,17.46000,78.33400,800,short form,memory
+nims,NIMS,17.42200,78.45200,700,short form,memory
+mgbs,MGBS,17.37800,78.48300,700,short form,memory
+jbs,Jubilee Bus Station,17.44800,78.49800,700,short form,memory
+rgia,Rajiv Gandhi International Airport,17.24030,78.42940,800,short form,memory
+pvnr,PV Narasimha Rao Expressway,17.37000,78.43000,2500,short form,memory
+inorbit mall,Inorbit Mall,17.43450,78.38660,700,building,memory
+ikea,IKEA,17.43830,78.37370,700,building,memory
+gvk one,GVK One,17.41960,78.44800,700,building,memory
+sarath city mall,Sarath City Capital Mall,17.45760,78.36390,700,building,memory
+cyber towers,Cyber Towers,17.45040,78.38100,700,building,memory
+mindspace,Mindspace,17.44100,78.38000,700,building,memory
+apollo hospital jubilee hills,Apollo Hospital,17.41500,78.41300,700,building,memory
+yashoda hospital somajiguda,Yashoda Hospital,17.42600,78.45900,700,building,memory
+osmania university,Osmania University,17.41350,78.52870,700,building,memory
+university of hyderabad,University of Hyderabad,17.46000,78.33400,700,building,memory
+secunderabad railway station,Secunderabad Railway Station,17.43370,78.50160,700,building,memory
+kacheguda railway station,Kacheguda,17.38900,78.50100,700,building,memory
+hyderabad airport,Rajiv Gandhi International Airport,17.24030,78.42940,700,building,memory
+shilparamam,Shilparamam,17.45250,78.37800,700,building,memory
+salar jung museum,Salar Jung Museum,17.37130,78.48040,700,building,memory
+charminar,Charminar,17.36160,78.47470,800,landmark,memory
+golconda fort,Golconda Fort,17.38330,78.40110,800,landmark,memory
+hussain sagar,Hussain Sagar,17.42390,78.47380,800,landmark,memory
+tank bund,Tank Bund,17.41900,78.47400,800,landmark,memory
+necklace road,Necklace Road,17.42600,78.46700,800,landmark,memory
+birla mandir,Birla Mandir,17.40620,78.46910,800,landmark,memory
+paradise,Paradise,17.44180,78.48700,800,landmark,memory
+biodiversity junction,Biodiversity,17.42790,78.37550,800,landmark,memory
+kbr park,KBR Park,17.42100,78.41800,800,landmark,memory
+durgam cheruvu,Durgam Cheruvu,17.43000,78.38900,800,landmark,memory
+అమీర్‌పేట,Ameerpet,17.43750,78.44825,2000,local script,osm-index
+మాదాపూర్,Madhapur,17.44089,78.39163,2000,local script,osm-index
+చార్మినార్,Charminar,17.36160,78.47470,800,local script,memory
+अमीरपेट,Ameerpet,17.43750,78.44825,2000,local script,osm-index
+हाइटेक सिटी,HITEC City,17.45081,78.38345,2000,local script,osm-index

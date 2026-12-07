@@ -6,11 +6,11 @@ a phone or an account and are run before a demo or a release.
 
 | Suite | Command | Needs | Count |
 | --- | --- | --- | --- |
-| Unit | `make test` | Python only | 230 |
+| Unit | `make test` | Python only | 237 |
 | SQL parse | `make test-sql` | Python only | 388 statements |
 | Browser (preview data) | `make test-ui` | Playwright + Chromium | 42 |
 | Live end to end | `make test-live` | running stack with Hyderabad imported | 22 |
-| Database | `pytest -m db tests/integration` with `DETOUR_DB` set | a database with a network imported | 35 |
+| Database | `pytest -m db tests/integration` with `DETOUR_DB` set | a database with a network imported | 36 |
 
 ## 1. Advisory parsing (text to IR)
 
@@ -274,6 +274,11 @@ a phone or an account and are run before a demo or a release.
 | WZ-03 | The embedded Waze map itself | loads, shows Hyderabad traffic | Manual: needs internet |
 | SR-B1 | Typing the start of a name the index holds twice (an area and a point a few metres apart: "amee", "hitec") | suggestions come back, the place listed once as its more specific entry; a namesake elsewhere stays separate | Auto `test_search.py::test_a_place_listed_twice_is_suggested_once_as_its_more_specific_entry`; Auto db `test_search_db.py::test_typing_the_start_of_a_name_the_index_holds_twice_suggests_it_once` |
 | SR-B2 | The same merge on the rows whole-name lookup reads | the merged entry carries the more specific entry's geometry | Auto `test_search.py::test_merging_two_entries_still_carries_the_geometry_when_the_rows_have_one` |
+| SR-S1 | The answer sheet (`tests/data/search_queries.csv`) | 100 distinct queries inside the city, each with an expected point and a distance; a repeated query, a point off the map or a zero distance is refused | Auto `test_search_score.py::test_the_sheet_has_a_hundred_distinct_queries_inside_the_city_each_with_a_distance`, `::test_a_sheet_with_a_repeated_query_or_a_point_off_the_map_is_refused` |
+| SR-S2 | Scoring one query: the right place first, later, ninth, or absent; a road named after a mall 400 m from it | position 1, its position, not found (a person is shown eight), not found; counted as found inside the sheet's distance | Auto `test_search_score.py::test_the_position_of_the_right_place_is_the_first_suggestion_near_enough`, `::test_the_tally_counts_first_first_three_and_first_eight_per_group_and_overall` |
+| SR-S3 | Search on Hyderabad against the recorded floor (77 first, 86 in three, 87 in eight of 100 on 2026-12-07) | at least as many found, per kind of query; a change that finds fewer is named | Auto db `test_search_score_db.py::test_search_finds_at_least_what_it_found_when_the_floor_was_recorded`; Auto `test_search_score.py::test_falling_below_the_recorded_floor_is_named_and_matching_or_beating_it_is_not` |
+| SR-S4 | A place index for another city, or an empty one | the score test is skipped, not failed | Auto db (skip path in the same test) |
+| SR-S5 | The 42 expected points typed from memory | a person who knows the city confirms or corrects them in the sheet, then the floor is recorded again | Manual: read `source = memory` rows; `python scripts/search_score.py --write-baseline` |
 
 ## 16. The live route page for subscribers (v0.14)
 

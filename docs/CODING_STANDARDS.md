@@ -42,6 +42,7 @@ import/                OSM import scripts
 tests/                 unit tests (no network, no database)
 tests/integration/     database tests (`-m db`) and live tests (`-m live`)
 tests/ui/              browser tests on preview data
+tests/data/            data the tests read; nothing private (a person's own pins and trips go in verify/inputs, which git ignores)
 docs/                  guides and the test scenario list
 ```
 

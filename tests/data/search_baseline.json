@@ -1,0 +1,54 @@
+{
+ "found": {
+  "all": {
+   "n": 100,
+   "top1": 77,
+   "top3": 86,
+   "top8": 87
+  },
+  "building": {
+   "n": 15,
+   "top1": 11,
+   "top3": 12,
+   "top8": 12
+  },
+  "first letters": {
+   "n": 15,
+   "top1": 10,
+   "top3": 15,
+   "top8": 15
+  },
+  "landmark": {
+   "n": 10,
+   "top1": 5,
+   "top3": 6,
+   "top8": 7
+  },
+  "local script": {
+   "n": 5,
+   "top1": 0,
+   "top3": 0,
+   "top8": 0
+  },
+  "other spelling": {
+   "n": 15,
+   "top1": 14,
+   "top3": 15,
+   "top8": 15
+  },
+  "short form": {
+   "n": 10,
+   "top1": 8,
+   "top3": 8,
+   "top8": 8
+  },
+  "whole name": {
+   "n": 30,
+   "top1": 29,
+   "top3": 30,
+   "top8": 30
+  }
+ },
+ "scored_on": "2026-12-07",
+ "sheet": "search_queries.csv"
+}
