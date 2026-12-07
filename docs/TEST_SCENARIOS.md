@@ -6,11 +6,11 @@ a phone or an account and are run before a demo or a release.
 
 | Suite | Command | Needs | Count |
 | --- | --- | --- | --- |
-| Unit | `make test` | Python only | 228 |
+| Unit | `make test` | Python only | 230 |
 | SQL parse | `make test-sql` | Python only | 388 statements |
 | Browser (preview data) | `make test-ui` | Playwright + Chromium | 42 |
 | Live end to end | `make test-live` | running stack with Hyderabad imported | 22 |
-| Database | `pytest -m db tests/integration` with `DETOUR_DB` set | a database with a network imported | 34 |
+| Database | `pytest -m db tests/integration` with `DETOUR_DB` set | a database with a network imported | 35 |
 
 ## 1. Advisory parsing (text to IR)
 
@@ -272,6 +272,8 @@ a phone or an account and are run before a demo or a release.
 | WZ-01 | Waze page | Waze's map centred on the city, recentred with a pin for a zone; times recorded, lead shown, sheet downloaded in the verifier's format; pressing again takes a time back | Auto UI `test_waze_page_times_who_showed_a_closure_first` |
 | WZ-02 | Waze page needs sign-in; zone and report feeds | 303 without a session; lists returned | Auto live `test_map_feeds_for_the_console_and_the_waze_page`, sandbox run |
 | WZ-03 | The embedded Waze map itself | loads, shows Hyderabad traffic | Manual: needs internet |
+| SR-B1 | Typing the start of a name the index holds twice (an area and a point a few metres apart: "amee", "hitec") | suggestions come back, the place listed once as its more specific entry; a namesake elsewhere stays separate | Auto `test_search.py::test_a_place_listed_twice_is_suggested_once_as_its_more_specific_entry`; Auto db `test_search_db.py::test_typing_the_start_of_a_name_the_index_holds_twice_suggests_it_once` |
+| SR-B2 | The same merge on the rows whole-name lookup reads | the merged entry carries the more specific entry's geometry | Auto `test_search.py::test_merging_two_entries_still_carries_the_geometry_when_the_rows_have_one` |
 
 ## 16. The live route page for subscribers (v0.14)
 

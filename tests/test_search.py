@@ -4,6 +4,10 @@ from app import gazetteer, geocode
 BBOX = (78.20, 17.20, 78.75, 17.65)
 
 
+def setup_module():
+    gazetteer.set_abbreviations([(0, "rd", "road")])          # what was typed is normalised first; no database for this file
+
+
 def test_typed_text_is_literal_inside_the_pattern():
     assert gazetteer.like_escape("100%_road") == "100\\%\\_road"
     assert gazetteer.like_escape("a\\b") == "a\\\\b" and gazetteer.like_escape("madhapur") == "madhapur"
@@ -36,3 +40,36 @@ def test_geocoder_is_skipped_for_short_text_or_when_switched_off(monkeypatch):
     assert geocode.search("mad", BBOX) == []                                    # under four letters: gazetteer only
     monkeypatch.setattr(geocode, "GEOCODER_URL", "")
     assert geocode.search("madhapur", BBOX) == []
+
+
+# One place is often in the index twice: an area called Ameerpet and a point called Ameerpet a few metres from its middle.
+AREA = {"gaz_id": 10, "canonical": "Ameerpet", "feature_class": "AREA", "clat": 17.4375, "clng": 78.4483, "rank": 0, "score": 0.5}
+POINT = {"gaz_id": 11, "canonical": "ameerpet", "feature_class": "LANDMARK", "clat": 17.4380, "clng": 78.4480, "rank": 0, "score": 0.7}
+ELSEWHERE = {"gaz_id": 12, "canonical": "Ameerpet", "feature_class": "LANDMARK", "clat": 17.5000, "clng": 78.5000, "rank": 0, "score": 0.4}
+
+
+class TypedRows:
+    """Stands in for the database connection: hands back the rows the suggestion query would."""
+    def __init__(self, rows):
+        self.rows = rows
+
+    def execute(self, sql, args):
+        assert sql is gazetteer._SUGGEST_SQL and args["prefix"] == "amee%"
+        return self
+
+    def fetchall(self):
+        return [dict(r) for r in self.rows]
+
+
+def test_a_place_listed_twice_is_suggested_once_as_its_more_specific_entry():
+    # suggestion rows carry no geometry text; merging the two entries must not need one
+    out = gazetteer.suggest(TypedRows([AREA, POINT, ELSEWHERE]), "amee")
+    assert [(r["gaz_id"], r["feature_class"]) for r in out] == [(11, "LANDMARK"), (12, "LANDMARK")]       # the far one is another place
+    assert out[0]["canonical"] == "Ameerpet" and (out[0]["clat"], out[0]["clng"]) == (17.4380, 78.4480) and out[0]["score"] == 0.7
+
+
+def test_merging_two_entries_still_carries_the_geometry_when_the_rows_have_one():
+    # the rows resolve() reads do carry it, and the merged entry must point at the more specific geometry
+    rows = [dict(AREA, geom_wkt="SRID=4326;POLYGON((0 0,1 0,1 1,0 0))"), dict(POINT, geom_wkt="SRID=4326;POINT(78.448 17.438)")]
+    out = gazetteer._collapse(rows)
+    assert len(out) == 1 and out[0]["gaz_id"] == 11 and out[0]["geom_wkt"] == "SRID=4326;POINT(78.448 17.438)"

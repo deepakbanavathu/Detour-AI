@@ -105,7 +105,8 @@ def _collapse(rows: list[dict]) -> list[dict]:
         if twin is None:
             out.append(dict(r))
         elif _CLASS_RANK.get(r["feature_class"], 5) < _CLASS_RANK.get(twin["feature_class"], 5):
-            twin.update({k: r[k] for k in ("gaz_id", "feature_class", "geom_wkt", "clat", "clng")})
+            # GUARD PLACE-SUGGEST: suggestion rows carry no geom_wkt; copy what the row has, or a name stored twice answers 500
+            twin.update({k: r[k] for k in ("gaz_id", "feature_class", "geom_wkt", "clat", "clng") if k in r})
             twin["score"] = max(float(twin["score"]), float(r["score"]))
     return out
 
