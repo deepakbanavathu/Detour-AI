@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Road brief · DetourAI</title>
+<title>Road brief · Akrid DetourAI</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -53,7 +53,7 @@ h2{font-size:14px;font-weight:600;color:var(--ink-2);margin:26px 22px 8px}
 <main class="sheet">
   <div class="banner" id="preview" hidden>Preview data. Start the DetourAI API to see today’s zones and your team’s routes.</div>
   <header class="mast">
-    <div class="mark"><svg width="22" height="22" viewBox="0 0 26 26" aria-hidden="true"><rect width="26" height="26" rx="3" fill="#F2B705"/><path d="M5 19h5v-8h7" fill="none" stroke="#1E1A05" stroke-width="3"/><path d="M15 6l6 5-6 5z" fill="#1E1A05"/></svg>DetourAI</div>
+    <div class="mark"><svg width="22" height="22" viewBox="0 0 26 26" aria-hidden="true"><rect width="26" height="26" rx="3" fill="#F2B705"/><path d="M5 19h5v-8h7" fill="none" stroke="#1E1A05" stroke-width="3"/><path d="M15 6l6 5-6 5z" fill="#1E1A05"/></svg>Akrid DetourAI</div>
     <h1 id="title">Road brief</h1>
     <p id="when"></p>
   </header>
@@ -86,7 +86,7 @@ const DEMO_TEXT = "*Hyderabad road brief*\n" + DEMO.date_label + ", 7:30 am\n\n"
 function toast(m){ const t = $("toast"); t.textContent = m; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, 3200); }
 
 function render(b){
-  document.title = `${b.city} road brief · DetourAI`;
+  document.title = `${b.city} road brief · Akrid DetourAI`;
   $("title").textContent = `${b.city} road brief`; $("when").textContent = `${b.date_label}, ${b.time_label}`; $("lead").textContent = b.summary;
   $("zones").innerHTML = b.zones.length ? b.zones.map(z => `<div class="board ${z.clearing ? "clearing" : ""}"><strong>${esc(z.cause)}</strong><span>${esc(z.where)}</span>
       <span>${z.clearing ? "Clearing, until" : "Until"} about ${esc(z.until)}${z.who === "all vehicles" ? "" : ", " + esc(z.who)}</span></div>`).join("")

@@ -15,7 +15,7 @@ env:
   ADMIN_TOKEN: ci-admin
   PGPASSWORD: detour
   OSRM_IMAGE: ghcr.io/project-osrm/osrm-backend:v5.27.1
-  DB_URL_HOST: postgresql://detour:detour@127.0.0.1:5432/detour
+  DB_URL_HOST: postgresql://detour:detour@127.0.0.1:5432/akrid_detourai
 
 jobs:
   synthetic:
@@ -27,18 +27,18 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool osm2pgsql postgresql-client
       - name: Database and migrations
         run: |
-          docker compose -p detourai up -d --build db
-          for i in $(seq 90); do docker compose -p detourai exec -T db pg_isready -U detour -d detour >/dev/null && break; sleep 2; done
-          docker compose -p detourai exec -T db bash /migrate.sh
+          docker compose up -d --build db
+          for i in $(seq 90); do docker compose exec -T db pg_isready -U detour -d akrid_detourai >/dev/null && break; sleep 2; done
+          docker compose exec -T db bash /migrate.sh
       - name: Import the synthetic map
         run: |
           python3 verify/fixtures/make_synthetic_osm.py data/synth.osm
           osmium cat data/synth.osm -o data/synth.osm.pbf --overwrite
           BBOX=78.40,17.38,78.47,17.44 WORK=/tmp/detour DATABASE_URL=$DB_URL_HOST bash import/import_osm.sh data/synth.osm.pbf
-          psql -h 127.0.0.1 -U detour -d detour -c "INSERT INTO net.gate (node_id, kind, cut_set) SELECT node_id, 'FIELD', '{}' FROM net.node WHERE barrier = 'gate' LIMIT 1"
+          psql -h 127.0.0.1 -U detour -d akrid_detourai -c "INSERT INTO net.gate (node_id, kind, cut_set) SELECT node_id, 'FIELD', '{}' FROM net.node WHERE barrier = 'gate' LIMIT 1"
       - name: API and worker
         run: |
-          docker compose -p detourai up -d --build api worker
+          docker compose up -d --build api worker
           for i in $(seq 60); do curl -fs http://127.0.0.1:8080/healthz && break; sleep 2; done
       - name: OSRM on the same file
         run: |
@@ -46,22 +46,22 @@ jobs:
           docker run --rm -v $PWD/verify/work:/data $OSRM_IMAGE osrm-extract -p /opt/car.lua /data/city.osm.pbf
           docker run --rm -v $PWD/verify/work:/data $OSRM_IMAGE osrm-partition /data/city.osrm
           docker run --rm -v $PWD/verify/work:/data $OSRM_IMAGE osrm-customize /data/city.osrm
-          docker run -d --name detour-osrm --network detourai_default -v $PWD/verify/work:/data $OSRM_IMAGE osrm-routed --algorithm mld /data/city.osrm
+          docker run -d --name detour-osrm --network akrid_detourai_default -v $PWD/verify/work:/data $OSRM_IMAGE osrm-routed --algorithm mld /data/city.osrm
       - name: Reports, trips and rider corrections against the database
         run: |
           pip install -q -r requirements-dev.txt
           DETOUR_DB=$DB_URL_HOST python -m pytest -m db tests/integration
           # one accepted rider correction on the disconnected island: no route changes, and the rebuild must put it back
-          psql -h 127.0.0.1 -U detour -d detour -c "INSERT INTO net.correction (osm_way_id, seg, kind, deny_mask) SELECT osm_way_id, seg, 'NO_ENTRY', 12 FROM net.edge WHERE name = 'Island Road' ORDER BY seg LIMIT 1; SELECT net.apply_corrections();"
+          psql -h 127.0.0.1 -U detour -d akrid_detourai -c "INSERT INTO net.correction (osm_way_id, seg, kind, deny_mask) SELECT osm_way_id, seg, 'NO_ENTRY', 12 FROM net.edge WHERE name = 'Island Road' ORDER BY seg LIMIT 1; SELECT net.apply_corrections();"
       - name: Verify, then check the verifier caught every planted fault
         run: |
           python3 verify/fixtures/make_synthetic_inputs.py verify/inputs
           docker build -q -t detourai-verify verify
           R=/work/verify/reports/ci-synthetic.json
-          V="docker run --rm --network detourai_default -v $PWD:/work -e DATABASE_URL=postgresql://detour:detour@db:5432/detour -e DETOUR_API=http://api:8080 -e OSRM_URL=http://detour-osrm:5000 -e ADMIN_TOKEN=ci-admin -e DETOUR_GIT=${GITHUB_SHA::7} detourai-verify python verify/verify.py"
+          V="docker run --rm --network akrid_detourai_default -v $PWD:/work -e DATABASE_URL=postgresql://detour:detour@db:5432/akrid_detourai -e DETOUR_API=http://api:8080 -e OSRM_URL=http://detour-osrm:5000 -e ADMIN_TOKEN=ci-admin -e DETOUR_GIT=${GITHUB_SHA::7} detourai-verify python verify/verify.py"
           $V run --report $R
           $V restart-before --report $R
-          sleep 2; docker compose -p detourai kill -s SIGKILL worker; docker compose -p detourai up -d worker
+          sleep 2; docker compose kill -s SIGKILL worker; docker compose up -d worker
           $V restart-after --report $R
           # one confident police closure, so the Waze-format feed has something to publish and be checked
           curl -fs -X POST http://127.0.0.1:8080/v1/advisories/paste -H "Content-Type: application/json" -H "X-Admin-Token: ci-admin" \
@@ -75,7 +75,7 @@ jobs:
           name: verify-synthetic
           path: verify/reports/ci-synthetic.json
       - if: failure()
-        run: docker compose -p detourai logs --tail 80
+        run: docker compose logs --tail 80
 
   extract:
     runs-on: ubuntu-24.04
@@ -99,13 +99,13 @@ jobs:
           osmium extract --bbox 78.38,17.39,78.46,17.45 --strategy complete_ways /tmp/southern.osm.pbf -o data/ci.osm.pbf --overwrite
       - name: Database, migrations, import
         run: |
-          docker compose -p detourai up -d --build db
-          for i in $(seq 90); do docker compose -p detourai exec -T db pg_isready -U detour -d detour >/dev/null && break; sleep 2; done
-          docker compose -p detourai exec -T db bash /migrate.sh
+          docker compose up -d --build db
+          for i in $(seq 90); do docker compose exec -T db pg_isready -U detour -d akrid_detourai >/dev/null && break; sleep 2; done
+          docker compose exec -T db bash /migrate.sh
           BBOX=78.38,17.39,78.46,17.45 WORK=/tmp/detour DATABASE_URL=$DB_URL_HOST bash import/import_osm.sh data/ci.osm.pbf
       - name: API and worker
         run: |
-          docker compose -p detourai up -d --build api worker
+          docker compose up -d --build api worker
           for i in $(seq 60); do curl -fs http://127.0.0.1:8080/healthz && break; sleep 2; done
       - name: OSRM on the same file
         run: |
@@ -113,15 +113,15 @@ jobs:
           docker run --rm -v $PWD/verify/work:/data $OSRM_IMAGE osrm-extract -p /opt/car.lua /data/city.osm.pbf
           docker run --rm -v $PWD/verify/work:/data $OSRM_IMAGE osrm-partition /data/city.osrm
           docker run --rm -v $PWD/verify/work:/data $OSRM_IMAGE osrm-customize /data/city.osrm
-          docker run -d --name detour-osrm --network detourai_default -v $PWD/verify/work:/data $OSRM_IMAGE osrm-routed --algorithm mld /data/city.osrm
+          docker run -d --name detour-osrm --network akrid_detourai_default -v $PWD/verify/work:/data $OSRM_IMAGE osrm-routed --algorithm mld /data/city.osrm
       - name: Verify
         run: |
           docker build -q -t detourai-verify verify
           R=/work/verify/reports/ci-extract.json
-          V="docker run --rm --network detourai_default -v $PWD:/work -e DATABASE_URL=postgresql://detour:detour@db:5432/detour -e DETOUR_API=http://api:8080 -e OSRM_URL=http://detour-osrm:5000 -e ADMIN_TOKEN=ci-admin -e DETOUR_GIT=${GITHUB_SHA::7} detourai-verify python verify/verify.py"
+          V="docker run --rm --network akrid_detourai_default -v $PWD:/work -e DATABASE_URL=postgresql://detour:detour@db:5432/akrid_detourai -e DETOUR_API=http://api:8080 -e OSRM_URL=http://detour-osrm:5000 -e ADMIN_TOKEN=ci-admin -e DETOUR_GIT=${GITHUB_SHA::7} detourai-verify python verify/verify.py"
           $V run --report $R --ci-random-pairs 15
           $V restart-before --report $R
-          sleep 2; docker compose -p detourai kill -s SIGKILL worker; docker compose -p detourai up -d worker
+          sleep 2; docker compose kill -s SIGKILL worker; docker compose up -d worker
           $V restart-after --report $R
           $V feed --report $R
           $V osmose --report $R || true
@@ -132,4 +132,4 @@ jobs:
           name: verify-extract
           path: verify/reports/ci-extract.json
       - if: failure()
-        run: docker compose -p detourai logs --tail 80
+        run: docker compose logs --tail 80

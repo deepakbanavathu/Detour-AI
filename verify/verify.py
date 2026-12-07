@@ -40,7 +40,7 @@ VERIFY = ROOT / "verify"
 INPUTS = Path(os.environ.get("DETOUR_INPUTS", VERIFY / "inputs"))
 API = os.environ.get("DETOUR_API", "http://api:8080").rstrip("/")
 OSRM = os.environ.get("OSRM_URL", "").rstrip("/")
-DB = os.environ.get("DATABASE_URL", "postgresql://detour:detour@db:5432/detour")
+DB = os.environ.get("DATABASE_URL", "postgresql://detour:detour@db:5432/akrid_detourai")
 ADMIN = os.environ.get("ADMIN_TOKEN", "")
 BITS = {"2W": 1, "3W": 2, "4W_HATCH": 4, "4W_SUV": 8, "LCV": 16, "HCV": 32, "BUS": 64}
 CAR = "4W_HATCH"
@@ -851,7 +851,7 @@ def restart_after(c, rep: Report):
         if not pending:
             break
         time.sleep(5)
-    rep.check("I06", len(pending or []), "worker did not come back: docker compose -p detourai logs worker", pending)
+    rep.check("I06", len(pending or []), "worker did not come back: docker compose logs worker", pending)
     before = (rep.d.get("restart") or {}).get("dupes_before") or {"messages": 0, "zones": 0, "alerts": 0}
     after = _dupes(c)
     rep.check("I07", sum(max(0, after[k] - before.get(k, 0)) for k in after), "pipeline: a half-finished poll was replayed without the dedup check",

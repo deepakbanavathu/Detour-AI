@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>DetourAI console</title>
+<title>Akrid DetourAI console</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
 <link href="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.min.css" rel="stylesheet" integrity="sha512-qN/uDg9bS3IAldWq4lswyC+9ZSoShtfyNDp+FaJhdtXJqdgubHA+s4nB8BajW0m90Y0+RBGbqu2anzbxiQYdHA==" crossorigin="anonymous" referrerpolicy="no-referrer">
@@ -33,8 +33,8 @@ button,input,textarea{font:inherit;color:inherit}
 .shell{display:grid;grid-template-rows:auto 1fr;height:100%}
 .gantry{display:flex;align-items:center;gap:20px;padding:10px 16px;background:var(--asphalt);color:#fff;
         padding-top:calc(10px + env(safe-area-inset-top,0px))}
-.mark{display:flex;align-items:center;gap:8px;font-weight:800;font-size:19px;letter-spacing:.01em}
-.mark svg{display:block}
+.mark{display:flex;align-items:center;gap:8px;font-weight:800;font-size:19px;letter-spacing:.01em;line-height:1.1}
+.mark svg{display:block;flex:none}
 .city{font-weight:600}
 .counts{display:flex;gap:18px;margin-left:auto;color:#C9CED2;font-size:13px}
 .counts b{color:#fff;font-weight:600}
@@ -167,9 +167,9 @@ dialog h2{margin:0 0 6px;font-size:17px}
 <div class="shell">
   <header>
     <div class="gantry">
-      <div class="mark" aria-label="DetourAI">
+      <div class="mark" aria-label="Akrid DetourAI">
         <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect width="26" height="26" rx="3" fill="#F2B705"/><path d="M5 19h5v-8h7" fill="none" stroke="#1E1A05" stroke-width="3"/><path d="M15 6l6 5-6 5z" fill="#1E1A05"/></svg>
-        DetourAI
+        Akrid DetourAI
       </div>
       <span class="city" id="city">Hyderabad</span>
       <div class="counts" aria-live="polite">

@@ -1,7 +1,7 @@
 """Crowd reports against a real database: report, answers, trust, the feed, and the TomTom exclusion.
 
 Runs only when DETOUR_DB points at a database with a road network imported:
-  DETOUR_DB=postgresql://detour:detour@127.0.0.1:5432/detour python -m pytest -m db tests/integration/test_reports_db.py
+  DETOUR_DB=postgresql://detour:detour@127.0.0.1:5432/akrid_detourai python -m pytest -m db tests/integration/test_reports_db.py
 It creates three throwaway Telegram subscribers and removes everything it made.
 """
 import uuid

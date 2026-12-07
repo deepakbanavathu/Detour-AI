@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Usage (on the host, with osmium + osm2pgsql installed, or inside a tools container):
-#   DATABASE_URL=postgresql://detour:detour@127.0.0.1:5432/detour ./import/import_osm.sh data/southern-zone-latest.osm.pbf
+#   DATABASE_URL=postgresql://detour:detour@127.0.0.1:5432/akrid_detourai ./import/import_osm.sh data/southern-zone-latest.osm.pbf
 #
 # Get the source file from Geofabrik: https://download.geofabrik.de/asia/india/southern-zone.html
 # BBOX is min_lon,min_lat,max_lon,max_lat. Default covers the GHMC area plus a margin.

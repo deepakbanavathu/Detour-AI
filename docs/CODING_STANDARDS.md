@@ -23,6 +23,9 @@ check, the check is named. Change a rule here first, then the code.
 | SQL tables, columns, functions | snake_case, always written with their schema | `net.edge_dim`, `net.recompute_reach()` |
 | Migrations | three-digit number, then what it does | `022_reach_mask.sql` |
 | Environment variables | UPPER_SNAKE_CASE, documented in `.env.example` | `PUBLIC_BASE_URL` |
+| The product, where a person reads it | Akrid DetourAI | page titles, brand headings, the API title |
+| The product, as an identifier | `akrid_detourai` | the database, the Compose project, containers, network, volumes |
+| The database login | `detour` (unchanged; passwords and grants hang off it) | `postgresql://detour:...@db:5432/akrid_detourai` |
 
 ## Layout
 

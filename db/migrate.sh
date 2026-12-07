@@ -2,7 +2,7 @@
 # Applies /migrations/*.sql in lexical order, once each. Runs inside the db container:
 #   docker compose exec db bash /migrate.sh
 set -euo pipefail
-export PGUSER="${POSTGRES_USER:-detour}" PGDATABASE="${POSTGRES_DB:-detour}" PGPASSWORD="${POSTGRES_PASSWORD:-detour}"
+export PGUSER="${POSTGRES_USER:-detour}" PGDATABASE="${POSTGRES_DB:-akrid_detourai}" PGPASSWORD="${POSTGRES_PASSWORD:-detour}"
 
 psql -v ON_ERROR_STOP=1 -q <<'SQL'
 CREATE SCHEMA IF NOT EXISTS meta;

@@ -1,4 +1,4 @@
-"""DetourAI API v0.1: dimension-aware routing, places, advisory paste -> zone, console map."""
+"""Akrid DetourAI API v0.1: dimension-aware routing, places, advisory paste -> zone, console map."""
 from __future__ import annotations
 
 import secrets
@@ -28,7 +28,7 @@ async def lifespan(_: FastAPI):
     close_pool()
 
 
-app = FastAPI(title="DetourAI API", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="Akrid DetourAI API", version="0.1.0", lifespan=lifespan)
 
 
 app.mount("/static", StaticFiles(directory=STATIC), name="static")

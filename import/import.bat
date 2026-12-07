@@ -23,30 +23,30 @@ if not exist "%PBF%" (
 )
 
 echo == starting the database
-docker compose -p detourai up -d --build db || goto :fail
+docker compose up -d --build db || goto :fail
 for /l %%i in (1,1,60) do (
-  docker compose -p detourai exec -T db pg_isready -U detour -d detour >nul 2>&1 && goto :ready
+  docker compose exec -T db pg_isready -U detour -d akrid_detourai >nul 2>&1 && goto :ready
   timeout /t 2 /nobreak >nul
 )
-echo The database did not become ready. Look at: docker compose -p detourai logs db --tail 40
+echo The database did not become ready. Look at: docker compose logs db --tail 40
 goto :fail
 
 :ready
 echo == creating the tables
-docker compose -p detourai exec -T db bash /migrate.sh || goto :fail
+docker compose exec -T db bash /migrate.sh || goto :fail
 
 echo == importing the road network (20 to 60 minutes on the full city; this window shows progress)
 rem The fixed name stops a second import from starting while one is running: two at once corrupt each other.
-docker run --rm --name detourai-import --network detourai_default -v "%cd%":/work -w /work -e DEBIAN_FRONTEND=noninteractive -e BBOX=%BBOX% -e DATABASE_URL=postgresql://detour:%DB_PASSWORD%@db:5432/detour debian:trixie bash -c "apt-get update -qq && apt-get install -y -qq osmium-tool osm2pgsql postgresql-client >/dev/null 2>&1 && bash import/import_osm.sh %PBF:\=/%"
+docker run --rm --name akrid_detourai-import --network akrid_detourai_default -v "%cd%":/work -w /work -e DEBIAN_FRONTEND=noninteractive -e BBOX=%BBOX% -e DATABASE_URL=postgresql://detour:%DB_PASSWORD%@db:5432/akrid_detourai debian:trixie bash -c "apt-get update -qq && apt-get install -y -qq osmium-tool osm2pgsql postgresql-client >/dev/null 2>&1 && bash import/import_osm.sh %PBF:\=/%"
 if errorlevel 1 (
   echo.
-  echo If the message says the name detourai-import is already in use, an import is still running:
-  echo   docker logs -f detourai-import
+  echo If the message says the name akrid_detourai-import is already in use, an import is still running:
+  echo   docker logs -f akrid_detourai-import
   goto :fail
 )
 
 echo == starting the API and the worker
-docker compose -p detourai up -d --build || goto :fail
+docker compose up -d --build || goto :fail
 echo.
 echo Done. Open http://127.0.0.1:8080/console and sign in with the ADMIN_TOKEN from .env, then run verify\verify.bat
 exit /b 0

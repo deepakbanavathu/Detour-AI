@@ -114,4 +114,6 @@ def test_the_map_library_is_pinned_by_hash_wherever_it_is_loaded():
         for tag in tags:
             assert re.search(r'integrity="sha512-[A-Za-z0-9+/]{86}=="', tag) and 'crossorigin="anonymous"' in tag, tag
     # copies cached before the hashes existed cannot be checked against them: the cache starts again under a new name
-    assert 'const SHELL = "detour-card-v3"' in (STATIC / "sw.js").read_text(encoding="utf-8")
+    # (v3 was that name; any later page change bumps it again, so v3 or newer)
+    shell = re.search(r'const SHELL = "detour-card-v(\d+)"', (STATIC / "sw.js").read_text(encoding="utf-8"))
+    assert shell and int(shell.group(1)) >= 3

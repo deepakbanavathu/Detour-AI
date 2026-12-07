@@ -1,4 +1,4 @@
-# DetourAI — anomaly-aware, vehicle-dimension routing for Indian cities
+# Akrid DetourAI — anomaly-aware, vehicle-dimension routing for Indian cities
 
 Checks the day's route changes (police and civic advisories), turns them into zones on the road
 graph, and gives each vehicle class a proper re-route: a scooter and a car do not get the same
@@ -95,7 +95,7 @@ message when it ends. A WhatsApp alert with no delivery receipt after 60 seconds
 Setup, including the two template texts to submit to Meta, is in `docs/CHANNEL_SETUP.md`. With nothing configured
 the code runs and sends nothing; the console's Feeds tab shows each channel's state and its next step.
 
-## The live route page (staying in DetourAI)
+## The live route page (staying in Akrid DetourAI)
 
 Every subscriber trip has its own page at `/go/<token>`: the same route card as team routes, built for that person's
 start, end and vehicle. Alerts open it first ("Open live route"); Google Maps and Waze follow as short links. The page

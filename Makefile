@@ -1,6 +1,6 @@
 # DetourAI v0 — demo stack on one machine. Targets run from the repo root.
 SHELL := /bin/bash
-DB_URL ?= postgresql://detour:$${DB_PASSWORD:-detour}@127.0.0.1:5432/detour
+DB_URL ?= postgresql://detour:$${DB_PASSWORD:-detour}@127.0.0.1:5432/akrid_detourai
 PBF ?= data/southern-zone-latest.osm.pbf
 
 .PHONY: up down logs migrate import gazetteer turns smoke psql test test-sql test-ui test-live test-all

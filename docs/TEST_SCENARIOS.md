@@ -358,6 +358,17 @@ a phone or an account and are run before a demo or a release.
 | LY-06 | A router holds SQL | `scripts/check_sql.py` scans every router module | Auto `test_app_layout.py::test_the_sql_checker_reads_every_router` |
 | LY-07 | Endpoints are moved between modules | the API description, the route set, and which handler answers each sample URL are unchanged | Manual: save `app.openapi()` and the route table before and after and compare |
 
+## 21. Names (Akrid DetourAI, akrid_detourai)
+
+| ID | Scenario | Expected | How |
+| --- | --- | --- | --- |
+| NM-01 | The five pages and the API description | titles and brand headings read "Akrid DetourAI"; sentences that mention the product are unchanged | Auto `tests/ui` (42 pass); Manual: open each page, read the tab title |
+| NM-02 | The console header at phone, tablet and desktop width | the brand wraps to two lines at 360 px with its icon at full size, one line from 768 px; the page is no wider than before | Manual: 360, 768 and 1280 px wide |
+| NM-03 | An installed home-screen copy of the route card after the title change | picks up the new page: the service-worker cache name moved to v4 | Auto `test_public_surface.py::test_the_map_library_is_pinned_by_hash_wherever_it_is_loaded` (cache name v3 or newer); Manual on a phone |
+| NM-04 | The application started with no `DATABASE_URL` set | connects to the database `akrid_detourai` as `detour` | Manual: start the API beside the database and call `/healthz` |
+| NM-05 | `docker compose up -d` in a folder of any name, with no `-p` flag | one project, `akrid_detourai`; no second, empty stack | Manual: `docker compose ls` |
+| NM-06 | An installation made under the old names | follows `docs/RENAME_TO_AKRID.md`: data copied, database renamed, old containers and volumes left as the way back | Manual, by the runbook; done once on a development machine, not on a deployed server |
+
 ## Correctness against outside evidence
 
 The suites above test the code against itself. `verify/VERIFY.md` describes the verification against outside

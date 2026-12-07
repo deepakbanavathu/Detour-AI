@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Live route · DetourAI</title>
+<title>Live route · Akrid DetourAI</title>
 <meta name="theme-color" content="#2B2F33">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
@@ -441,7 +441,7 @@ async function poll(){
 }
 function prepare(){
   lines = {}; for (const r of Object.values(pack.routes)) lines[r.label] = {coords: r.geometry.coordinates, cum: measure(r.geometry.coordinates)};
-  document.title = `${pack.name} · DetourAI`; $("name").firstChild.textContent = pack.name;
+  document.title = `${pack.name} · Akrid DetourAI`; $("name").firstChild.textContent = pack.name;
   $("sub").textContent = `${pack.from.label || "Start"} to ${pack.to.label || "destination"}`;
   if (!pack.routes[active]) active = pack.best || "A";
   $("notice").textContent = pack.notice || ""; $("notice").hidden = !pack.notice;

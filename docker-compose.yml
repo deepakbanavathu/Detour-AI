@@ -1,3 +1,7 @@
+# The project name: containers are akrid_detourai-db-1 and so on, the data volume akrid_detourai_dbdata.
+# It is set here so that no command needs a -p flag and the folder's name cannot start a second, empty stack.
+name: akrid_detourai
+
 services:
   db:
     build: ./db
@@ -20,7 +24,7 @@ services:
     environment:
       POSTGRES_USER: detour
       POSTGRES_PASSWORD: ${DB_PASSWORD:-detour}
-      POSTGRES_DB: detour
+      POSTGRES_DB: akrid_detourai
     volumes:
       - dbdata:/var/lib/postgresql/data
       - ./db/migrations:/migrations:ro
@@ -30,7 +34,7 @@ services:
     ports:
       - "127.0.0.1:5432:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U detour -d detour"]
+      test: ["CMD-SHELL", "pg_isready -U detour -d akrid_detourai"]
       interval: 5s
       timeout: 3s
       retries: 30
@@ -60,7 +64,7 @@ services:
   api:
     build: ./api
     environment:
-      DATABASE_URL: postgresql://detour:${DB_PASSWORD:-detour}@db:5432/detour
+      DATABASE_URL: postgresql://detour:${DB_PASSWORD:-detour}@db:5432/akrid_detourai
       KAFKA_BOOTSTRAP: redpanda:9092
       ADMIN_TOKEN: ${ADMIN_TOKEN:-change-me}
       CONSOLE_PASSWORD: ${CONSOLE_PASSWORD:-}
@@ -94,7 +98,7 @@ services:
     build: ./api
     command: ["python", "-m", "app.worker"]
     environment:
-      DATABASE_URL: postgresql://detour:${DB_PASSWORD:-detour}@db:5432/detour
+      DATABASE_URL: postgresql://detour:${DB_PASSWORD:-detour}@db:5432/akrid_detourai
       CITY_ID: "1"
       X_BEARER_TOKEN: ${X_BEARER_TOKEN:-}
       TOMTOM_KEY: ${TOMTOM_KEY:-}

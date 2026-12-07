@@ -1,6 +1,6 @@
 import os
 
-DATABASE_URL = os.environ.get("DATABASE_URL", "postgresql://detour:detour@127.0.0.1:5432/detour")
+DATABASE_URL = os.environ.get("DATABASE_URL", "postgresql://detour:detour@127.0.0.1:5432/akrid_detourai")
 ADMIN_TOKEN = os.environ.get("ADMIN_TOKEN", "change-me")
 CITY_ID = int(os.environ.get("CITY_ID", "1"))
 

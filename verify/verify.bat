@@ -10,7 +10,7 @@ setlocal EnableExtensions
 cd /d "%~dp0\.."
 
 set "PROJECT=detourai"
-set "NET=detourai_default"
+set "NET=akrid_detourai_default"
 set "OSRM_IMAGE=ghcr.io/project-osrm/osrm-backend:v5.27.1"
 set "PBF=data\southern-zone-latest.osm.pbf"
 set "BBOX=78.20,17.20,78.75,17.65"
@@ -25,7 +25,7 @@ if not exist verify\work mkdir verify\work
 if not exist verify\reports mkdir verify\reports
 for %%F in (pairs.csv gates.csv advisories.geojson lead_time.csv) do if not exist "verify\inputs\%%F" copy /y "verify\templates\%%F" "verify\inputs\%%F" >nul
 
-set "RUNV=docker run --rm --network %NET% -v "%cd%":/work -e DATABASE_URL=postgresql://detour:%DB_PASSWORD%@db:5432/detour -e DETOUR_API=http://api:8080 -e OSRM_URL=http://detour-osrm:5000 -e ADMIN_TOKEN=%ADMIN_TOKEN% -e DETOUR_GIT=%GIT% detourai-verify python verify/verify.py"
+set "RUNV=docker run --rm --network %NET% -v "%cd%":/work -e DATABASE_URL=postgresql://detour:%DB_PASSWORD%@db:5432/akrid_detourai -e DETOUR_API=http://api:8080 -e OSRM_URL=http://detour-osrm:5000 -e ADMIN_TOKEN=%ADMIN_TOKEN% -e DETOUR_GIT=%GIT% detourai-verify python verify/verify.py"
 
 echo == building the verification image
 docker build -q -t detourai-verify verify >nul || goto :fail
