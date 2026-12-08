@@ -1,12 +1,32 @@
+# Never committed: secrets, downloaded data, what running or building the project creates, and personal files.
+# docs/ONBOARDING.md ("What lives only on your machine") says what makes each one and how to make it again.
+
+# secrets: copy .env.example to .env and fill it in
 .env
+.env.*
+!.env.example
+
+# map data: the Geofabrik .osm.pbf file and the import's extracts go in data/
 data/*
 !data/.gitkeep
+
+# Python
 __pycache__/
 *.pyc
+.venv/
+venv/
+*.egg-info/
 .ruff_cache/
 .pytest_cache/
-.update-message.txt
-.update-delete.txt
+.mypy_cache/
+.coverage
+htmlcov/
+
+# browser tests: Playwright's output, and Node packages if they are installed here
+test-results/
+playwright-report/
+node_modules/
+
 # verification: your own trips, home pins and collected posts stay on your machine
 verify/inputs/*
 !verify/inputs/README.md
@@ -14,5 +34,19 @@ verify/work/
 verify/reports/*
 !verify/reports/.gitkeep
 verify/review/
+
+# tools that keep state in the repo folder: the zip updater, local git hooks, AI assistants' working notes
+.update-message.txt
+.update-delete.txt
 .githooks/
 .aidlc/
+dev/.agent/
+
+# editors and operating systems
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+*.tmp
+*.log

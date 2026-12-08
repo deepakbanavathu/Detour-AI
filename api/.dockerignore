@@ -1,0 +1,5 @@
+# kept out of the API image: caches the machine that builds it happens to have
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/

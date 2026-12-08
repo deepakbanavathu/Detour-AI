@@ -5,6 +5,9 @@ graph, and gives each vehicle class a proper re-route: a scooter and a car do no
 detour. Backend-first; commuters get alerts over WhatsApp with a Google Maps handoff, fleets get
 an API/SDK. Design, plan and legal review live in the project doc; this repo is the build.
 
+**New to the code?** Start with [docs/ONBOARDING.md](docs/ONBOARDING.md): getting it running, a map of the code, how a
+request moves through it, what lives only on your machine, and how a change is made here.
+
 ## What works today (v0.16)
 
 | Piece | Where | Status |
@@ -345,6 +348,8 @@ docs/          CODING_STANDARDS.md (names, layout, SQL and test rules), TEST_SCE
 tests/data/    search_queries.csv (100 things a person might type and the place each should find), search_baseline.json
 scripts/       smoke.sh
 ```
+
+The module-by-module map, and how a request moves through it, is in `docs/ONBOARDING.md`.
 
 ## Notes
 
