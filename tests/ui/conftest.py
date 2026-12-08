@@ -18,6 +18,7 @@ FONT_CSS = "".join(
 
 
 _INTEGRITY = re.compile(r'\s+integrity="[^"]*"')
+WAZE_EMBED = "https://embed.waze.com/"
 
 
 def _route(route):
@@ -29,6 +30,10 @@ def _route(route):
         return route.fulfill(body=_INTEGRITY.sub("", (STATIC / name).read_text(encoding="utf-8")), content_type="text/html; charset=utf-8")
     if u.startswith("file:") and "/v1/" not in u and not u.endswith("/healthz") and not u.endswith("/sw.js"):
         return route.continue_()
+    if u.startswith(WAZE_EMBED):
+        # Waze's live map is Waze's page, and what it throws (a 400 when it wants a user id) is not ours to test.
+        # The tests check the address waze.html gives the frame, so the frame gets an empty page, online or not.
+        return route.fulfill(body="<!doctype html><title>Waze stand-in</title>", content_type="text/html")
     if VENDOR:
         nm = Path(VENDOR)
         if "maplibre-gl.min.js" in u:
