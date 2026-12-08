@@ -520,7 +520,8 @@ function voiceDone(outcome, at){
   speak(`${HZ_WORDS[outcome]}. Sending. Tap to cancel.`);
 }
 function endWait(){ if (!pending) return; clearInterval(pending.timer); pending = null; $("voice-wait").hidden = true; showVoice(); }
-$("voice-cancel").onclick = () => { if (!pending) return; endWait(); say(VOICE_SAY.CANCELLED); };
+function cancelWait(){ if (!pending) return; endWait(); say(VOICE_SAY.CANCELLED); }
+$("voice-cancel").onclick = cancelWait;
 async function sendVoice(kind, at){                // the same call as a tap, so every rule about reports applies unchanged
   if (source === "preview") { say("Preview: nothing was sent."); return; }
   try { const r = await fetch(`/v1/trips/${tripToken}/report`, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({kind, lat:at[1], lng:at[0], via:"VOICE"})});
@@ -532,7 +533,8 @@ async function sendVoice(kind, at){                // the same call as a tap, so
 
 /* ---------- start, stop, simulate ---------- */
 async function toggleStart(){
-  if (simTimer || wake !== null) { stopListening("CANCELLED"); clearInterval(simTimer); simTimer = null; if (wake?.release) wake.release(); wake = null; if (toggleStart.watch) navigator.geolocation.clearWatch(toggleStart.watch);
+  // GUARD VOICE-HERE: Stop also cancels voice; a report counting down is not sent after the trip ends
+  if (simTimer || wake !== null) { stopListening("CANCELLED"); cancelWait(); clearInterval(simTimer); simTimer = null; if (wake?.release) wake.release(); wake = null; if (toggleStart.watch) navigator.geolocation.clearWatch(toggleStart.watch);
     follow = true; $("recenter").hidden = true; if (map) map.easeTo({pitch:0, bearing:0, duration:400}); renderBar(); return; }
   await askToShare();                      // asked once, before the first trip; the answer is kept on this phone
   try { wake = (await navigator.wakeLock?.request("screen")) || true; } catch { wake = true; }

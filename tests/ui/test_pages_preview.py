@@ -727,6 +727,21 @@ def test_cancel_within_five_seconds_sends_nothing(open_trip):
     assert p.is_visible("#voice-wait") and p.errors == []
 
 
+def test_stop_within_five_seconds_cancels_the_waiting_report(open_trip):
+    p = open_trip(clock=True)
+    p.wait_for_selector("#voice-open:not([hidden])")
+    _listen(p)
+    p.evaluate("window.__rec.hear('accident')")
+    assert p.is_visible("#voice-wait") and p.inner_text("#go") == "Stop"
+    p.clock.run_for(2000)
+    p.click("#go")                                                                   # the rider ends the trip while it counts down
+    assert p.inner_text("#go") != "Stop" and p.is_hidden("#voice-wait")
+    assert p.inner_text("#toast") == "Cancelled. Nothing was sent."
+    assert p.evaluate("window.__said.at(-1)") == "Cancelled. Nothing was sent."
+    p.clock.run_for(10000)
+    assert p.posts == [] and p.errors == []
+
+
 @pytest.mark.parametrize("do, shown, spoken", [
     ("window.__rec.hear('hello there')", NOT_CAUGHT, True),
     ("window.__rec.hear('no water here')", NOT_CAUGHT, True),

@@ -114,7 +114,7 @@ start, end and vehicle. Alerts open it first ("Open live route"); Google Maps an
 - asks the server each minute which of the stored routes is best and offers the switch before the turn-off;
 - takes a report in two taps (**Report**, then water, closed road or accident) pinned at the phone's position;
 - with `VOICE_REPORTS=1`, takes the same report by voice: **Speak**, then "water", "road closed" or "accident" in English,
-  Telugu or Hindi. The page says back what it understood and sends it after 5 seconds unless the rider taps Cancel.
+  Telugu or Hindi. The page says back what it understood and sends it after 5 seconds unless the rider taps Cancel or stops the trip.
   The phone's browser turns the voice into words with its own speech service (Google on Android, Apple on iPhone);
   the server receives only the kind of report and the position, as for a tap. It is off by default because it has
   not yet been tried on real phones (`docs/TEST_SCENARIOS.md`, VR-20);
