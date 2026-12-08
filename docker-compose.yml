@@ -75,6 +75,7 @@ services:
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
       PII_KEY: ${PII_KEY:-dev-only-key-change-me}
       PII_PEPPER: ${PII_PEPPER:-dev-only-pepper-change-me}
+      VOICE_REPORTS: ${VOICE_REPORTS:-}
       WHATSAPP_TOKEN: ${WHATSAPP_TOKEN:-}
       WHATSAPP_PHONE_ID: ${WHATSAPP_PHONE_ID:-}
       WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET:-}

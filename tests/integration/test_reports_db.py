@@ -107,3 +107,49 @@ def test_report_answers_trust_and_feed(db):
         c.execute("UPDATE geo.zone_of_avoidance SET status = 'EXPIRED' WHERE zone_id = ANY(%s) AND status <> 'REFUTED'", (made_zones,))
         c.execute("SELECT geo.reapply_all_zones()")
         c.commit()
+
+
+def test_a_report_records_how_it_was_made(db):
+    """Chat, a tap on the live route page and a voice report each leave their mark; a caller that says nothing leaves none."""
+    import psycopg
+
+    c = db
+    from app.channels import reports, store
+
+    _, pts = long_road(c)
+    home, work = pts[0], pts[-1]
+    _, spot = ridden_stretch(home, work)
+    user = "pytest-" + uuid.uuid4().hex[:8] + "-via"
+    idh = store.ident("TELEGRAM", user)
+    zones_made = []
+    try:
+        for m in ({"kind": "text", "text": "hi"}, {"kind": "button", "id": "consent_yes"}, {"kind": "button", "id": "veh_2w"},
+                  {"kind": "location", "lat": home["lat"], "lng": home["lng"]}, {"kind": "location", "lat": work["lat"], "lng": work["lng"]},
+                  {"kind": "button", "id": "win_both"}):
+            store.handle_inbound(c, "TELEGRAM", user, m)
+        sid = store._sub_id(c, "TELEGRAM", idh)
+        assert sid, "onboarding did not create the subscriber"
+        for m in ({"kind": "text", "text": "REPORT"}, {"kind": "button", "id": "rep_water"}, {"kind": "location", "lat": spot["lat"], "lng": spot["lng"]}):
+            store.handle_inbound(c, "TELEGRAM", user, m)                            # through the chat
+        assert reports.create(c, sid, "WATER", spot["lat"], spot["lng"], via="VOICE")["ok"]
+        assert reports.create(c, sid, "WATER", spot["lat"], spot["lng"], via="TAP")["ok"]
+        assert reports.create(c, sid, "WATER", spot["lat"], spot["lng"])["ok"]
+        rows = c.execute("SELECT via, zone_id FROM client.report WHERE sub_id = %s ORDER BY report_id", (sid,)).fetchall()
+        zones_made = sorted({r["zone_id"] for r in rows if r["zone_id"]})
+        assert [r["via"] for r in rows] == ["CHAT", "VOICE", "TAP", None]
+        assert len(zones_made) == 1, "the later three confirm the first; they do not draw new zones"
+        c.commit()
+        with pytest.raises(psycopg.errors.CheckViolation):
+            c.execute("INSERT INTO client.report (sub_id, kind, geom, via) VALUES (%s, 'WATER', ST_SetSRID(ST_MakePoint(78.4, 17.4), 4326), 'SHOUT')", (sid,))
+    finally:
+        c.rollback()
+        # read back what this person made, so a failure half-way leaves no zone behind for the next test to merge into
+        zones_made = [r["zone_id"] for r in c.execute(
+            "SELECT DISTINCT r.zone_id FROM client.report r JOIN client.subscriber s USING (sub_id) "
+            "WHERE s.channel = 'TELEGRAM' AND s.channel_id_hmac = %s AND r.zone_id IS NOT NULL", (idh,)).fetchall()]
+        c.execute("DELETE FROM client.subscriber WHERE channel = 'TELEGRAM' AND channel_id_hmac = %s", (idh,))
+        c.execute("DELETE FROM client.chat_state WHERE channel = 'TELEGRAM' AND channel_id_hmac = %s", (idh,))
+        c.execute("DELETE FROM client.report WHERE zone_id = ANY(%s)", (zones_made,))
+        c.execute("UPDATE geo.zone_of_avoidance SET status = 'EXPIRED' WHERE zone_id = ANY(%s) AND status <> 'REFUTED'", (zones_made,))
+        c.execute("SELECT geo.reapply_all_zones()")
+        c.commit()

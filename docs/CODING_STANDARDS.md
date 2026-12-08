@@ -81,7 +81,7 @@ docs/                  guides and the test scenario list
 - `python -m pytest tests --ignore=tests/ui --ignore=tests/integration`
 - `python scripts/check_sql.py`
 - `ruff check api/app tests scripts verify`
-- `python -m pytest tests/ui` when a page changed
+- `python -m pytest tests/ui` when a page changed (`DETOUR_UI_WAIT_MS=4000` makes a failing page test fail in seconds while it is being written)
 - `DETOUR_DB=... python -m pytest -m db tests/integration` when SQL, routing or a migration changed
 - `docs/TEST_SCENARIOS.md` and the counts in `README.md` updated
 

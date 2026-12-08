@@ -6,11 +6,11 @@ a phone or an account and are run before a demo or a release.
 
 | Suite | Command | Needs | Count |
 | --- | --- | --- | --- |
-| Unit | `make test` | Python only | 247 |
-| SQL parse | `make test-sql` | Python only | 391 statements |
-| Browser (preview data) | `make test-ui` | Playwright + Chromium | 42 |
+| Unit | `make test` | Python only | 250 |
+| SQL parse | `make test-sql` | Python only | 393 statements |
+| Browser (preview data) | `make test-ui` | Playwright + Chromium | 96 |
 | Live end to end | `make test-live` | running stack with Hyderabad imported | 22 |
-| Database | `pytest -m db tests/integration` with `DETOUR_DB` set | a database with a network imported | 41 |
+| Database | `pytest -m db tests/integration` with `DETOUR_DB` set | a database with a network imported | 42 |
 
 ## 1. Advisory parsing (text to IR)
 
@@ -384,6 +384,37 @@ a phone or an account and are run before a demo or a release.
 | NM-04 | The application started with no `DATABASE_URL` set | connects to the database `akrid_detourai` as `detour` | Manual: start the API beside the database and call `/healthz` |
 | NM-05 | `docker compose up -d` in a folder of any name, with no `-p` flag | one project, `akrid_detourai`; no second, empty stack | Manual: `docker compose ls` |
 | NM-06 | An installation made under the old names | follows `docs/RENAME_TO_AKRID.md`: data copied, database renamed, old containers and volumes left as the way back | Manual, by the runbook; done once on a development machine, not on a deployed server |
+
+## 22. Voice reports on the live route page (off unless `VOICE_REPORTS=1`)
+
+The browser tests put a stand-in for the phone's speech recogniser into the page before it loads, and serve the page as
+a subscriber's trip so that what it sends can be read. They prove what the page does with what a recogniser returns.
+They cannot prove that a real phone recognises a word: that is VR-20.
+
+| ID | Scenario | Expected | How |
+| --- | --- | --- | --- |
+| VR-01 | The words the page understands | exactly the approved table; no word under two kinds or among the "not there" words | Auto UI `test_pages_preview.py::test_the_pages_word_table_is_the_approved_one_and_no_word_means_two_things` |
+| VR-02 | Each approved word in English, Telugu and Hindi, alone and inside a sentence | gives its kind of report | Auto UI `test_pages_preview.py::test_each_approved_word_becomes_its_report_kind` |
+| VR-03 | Sentences that must report nothing | "no water", "water cleared" and their Telugu and Hindi forms: not there; "accident and water", or two guesses that disagree: more than one; other talk, nothing at all, "husband" (which contains "band"): not understood | Auto UI `test_pages_preview.py::test_what_a_sentence_means` |
+| VR-04 | The Speak button | only with a recogniser in the browser, the server's switch on and a started trip; a pack saved before voice existed shows none; Report is unchanged in every case | Auto UI `test_pages_preview.py::test_speak_button_needs_a_recogniser_the_switch_and_a_started_trip` |
+| VR-05 | First use | says where the voice goes (Google on Android, Apple on iPhone) and that only the kind and the place reach us; "No thanks" keeps nothing and it is asked again next time; agreeing is kept on the phone | Auto UI `test_pages_preview.py::test_first_use_explains_where_the_voice_goes_and_is_asked_until_agreed` |
+| VR-06 | While the microphone is open | the page's own voice is silent and the latest instruction is said afterwards; a second tap stops listening | Auto UI `test_pages_preview.py::test_the_page_is_silent_while_it_listens_and_says_the_held_instruction_after` |
+| VR-07 | Understood | shown and said back; sent after 5 seconds, from where the rider spoke and not where they are by then, marked VOICE; no second report can start while one waits | Auto UI `test_pages_preview.py::test_a_voice_report_is_said_back_then_sent_from_where_the_rider_spoke` |
+| VR-08 | Cancel | inside 5 seconds nothing is sent; saying it again afterwards is allowed | Auto UI `test_pages_preview.py::test_cancel_within_five_seconds_sends_nothing` |
+| VR-09 | Not understood, "not there", silence, two kinds, microphone refused, speech service unreachable | each shows its sentence and sends nothing; all but the refused microphone are also spoken | Auto UI `test_pages_preview.py::test_what_voice_cannot_use_sends_nothing_and_says_so` |
+| VR-10 | A recogniser that never answers, never reports that it stopped, or never starts | stopped after 8 seconds of listening; while the phone asks for the microphone it waits up to 30 seconds and the 8 seconds count from when listening starts; the page is not left silent for the rest of the trip | Auto UI `test_pages_preview.py::test_a_recogniser_that_never_answers_is_stopped_after_eight_seconds`, `test_a_recogniser_that_never_ends_cannot_leave_the_page_mute`, `test_the_phones_microphone_question_does_not_use_up_the_eight_seconds`, `test_a_recogniser_that_never_starts_is_stopped_after_thirty_seconds` |
+| VR-11 | Said twice | the same kind within a minute and 100 m is refused on the phone, so it does not use up one of the day's reports; another kind, another place, or a minute later is accepted | Auto UI `test_pages_preview.py::test_the_same_thing_said_again_at_the_same_place_is_not_sent_twice` |
+| VR-12 | The server's answer to a spoken report | confirms an existing report, day's limit, not on a road, no connection: shown and spoken; a refused report may be said again | Auto UI `test_pages_preview.py::test_the_answer_to_a_voice_report_is_shown_and_spoken` |
+| VR-13 | Before listening | a position and a connection are needed, and each is asked for in words | Auto UI `test_pages_preview.py::test_voice_needs_a_position_and_a_connection_before_it_listens` |
+| VR-14 | Language | starts as the phone's own when that is Telugu or Hindi, otherwise English; the rider changes it in the line at the foot; kept on the phone | Auto UI `test_pages_preview.py::test_voice_listens_in_the_phones_language_and_the_rider_can_change_it` |
+| VR-15 | A tapped report | marked TAP; the two-tap flow is as before | Auto UI `test_pages_preview.py::test_a_tapped_report_from_a_trip_is_sent_as_a_tap`, `test_card_report_is_one_tap_and_needs_a_position` |
+| VR-16 | Preview | every step runs and nothing is sent | Auto UI `test_pages_preview.py::test_voice_in_preview_goes_through_every_step_and_sends_nothing` |
+| VR-17 | Layout | Speak, Report and Cancel inside the screen at 360x640, 390x800 and on its side at 844x390, where the two buttons sit side by side; nothing widens the page | Auto UI `test_pages_preview.py::test_speak_report_and_cancel_fit_the_screen`; Manual: pictures at the three sizes, light and dark |
+| VR-18 | The switch | on only when `VOICE_REPORTS` is exactly `1`; the pack sent to the page carries it and the stored pack does not | Auto `test_trips.py::test_voice_reports_are_off_unless_the_setting_is_exactly_one`, `test_the_page_is_told_whether_voice_reports_are_on_and_the_stored_pack_is_left_alone`, `test_the_trip_addresses_carry_the_switch_and_how_a_report_was_made` |
+| VR-19 | How a report was made | chat, tap and voice are stored as CHAT, TAP and VOICE; a caller that says nothing stores none; a page saved before voice existed is stored as TAP; any other value is refused by the API (422) and by the table | Auto `test_the_trip_addresses_carry_the_switch_and_how_a_report_was_made`; Auto db `test_reports_db.py::test_a_report_records_how_it_was_made` |
+| VR-20 | Real phones, before `VOICE_REPORTS=1` is set anywhere riders use | Chrome on Android in English, Telugu and Hindi; Safari on iPhone; the page opened from the home screen on each; at a signal on a two-wheeler with a helmet; in a car; the microphone refused; data off; a listening language the phone does not offer | Manual, not yet done |
+| VR-21 | The Telugu and Hindi words in the table | read and corrected by a speaker of each | Manual, not yet done |
+| VR-22 | A phone on its side while a report waits to be sent | the waiting bar takes the map's room for those 5 seconds on a small phone; the next turn stays readable | Manual: seen in the 844x390 picture; accepted, not fixed |
 
 ## Correctness against outside evidence
 

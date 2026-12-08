@@ -113,6 +113,11 @@ start, end and vehicle. Alerts open it first ("Open live route"); Google Maps an
 - guides from the phone's GPS with the next turn, distance, voice and arrival time, the map following and turning;
 - asks the server each minute which of the stored routes is best and offers the switch before the turn-off;
 - takes a report in two taps (**Report**, then water, closed road or accident) pinned at the phone's position;
+- with `VOICE_REPORTS=1`, takes the same report by voice: **Speak**, then "water", "road closed" or "accident" in English,
+  Telugu or Hindi. The page says back what it understood and sends it after 5 seconds unless the rider taps Cancel.
+  The phone's browser turns the voice into words with its own speech service (Google on Android, Apple on iPhone);
+  the server receives only the kind of report and the position, as for a tap. It is off by default because it has
+  not yet been tried on real phones (`docs/TEST_SCENARIOS.md`, VR-20);
 - asks "still blocked?" once when the person passes a zone, and counts the answer only if their corridor passes it;
 - keeps working without data once opened, and can be added to the home screen to open full-screen.
 
@@ -255,11 +260,11 @@ in `verify/criteria.json`; the full guide, including what to collect and how to 
 
 | Command | What it runs |
 | --- | --- |
-| `make test` | 247 unit tests: advisory parser, normalization, Maps and Waze handoff, brief, packs, routing SQL, feed parsers, onboarding and report conversation, channel adapters, CIFS feed, trust and votes |
+| `make test` | 250 unit tests: advisory parser, normalization, Maps and Waze handoff, brief, packs, routing SQL, feed parsers, onboarding and report conversation, channel adapters, CIFS feed, trust and votes |
 | `make test-sql` | every SQL file and embedded statement through PostgreSQL's parser |
-| `make test-ui` | 42 browser tests of the console (routes, advisories, review, roads, feeds), brief and route card on preview data |
+| `make test-ui` | 96 browser tests of the console (routes, advisories, review, roads, feeds), brief and route card, voice reports among them, on preview data |
 | `make test-live` | 22 end-to-end tests against the running stack (skipped when it is down) |
-| `DETOUR_DB=... python -m pytest -m db tests/integration` | reports, answers, trust, the feed, a subscriber's trip, alert and ROUTE links, rider corrections, trip events and skipped stretches, the place index build, the nearest-road lookup, lane counts and widths, which roads each vehicle can leave, and place search against its answer sheet, against the database; creates and removes its own rows |
+| `DETOUR_DB=... python -m pytest -m db tests/integration` | reports and how each was made, answers, trust, the feed, a subscriber's trip, alert and ROUTE links, rider corrections, trip events and skipped stretches, the place index build, the nearest-road lookup, lane counts and widths, which roads each vehicle can leave, and place search against its answer sheet, against the database; creates and removes its own rows |
 
 `pip install -r requirements-dev.txt` and `python -m playwright install chromium` set up the tools. GitHub Actions
 runs the first three on every push (`.github/workflows/tests.yml`). The scenario catalogue, with manual checks for

@@ -54,7 +54,8 @@ def vote_effect(origin: str, status: str, yes_w: float, no_w: float) -> str:
 
 # ---------------------------------------------------------------- reports
 
-def create(c, sub_id: int, kind: str, lat: float, lng: float, now: datetime | None = None, city_id: int = CITY_ID) -> dict:
+def create(c, sub_id: int, kind: str, lat: float, lng: float, now: datetime | None = None, city_id: int = CITY_ID, via: str | None = None) -> dict:
+    """A report at a position. `via` records how it was made (TAP, VOICE, CHAT) and changes nothing else."""
     now = now or datetime.now(timezone.utc)
     event_type, cause, penalty, life_min = KIND[kind]
     sub = c.execute("SELECT trust FROM client.subscriber WHERE sub_id = %s", (sub_id,)).fetchone()
@@ -88,7 +89,7 @@ def create(c, sub_id: int, kind: str, lat: float, lng: float, now: datetime | No
     if same:
         zid = int(same["zone_id"])
         c.execute("UPDATE geo.zone_of_avoidance SET corroborations = corroborations + 1 WHERE zone_id = %s", (zid,))
-        c.execute("INSERT INTO client.report (sub_id, kind, geom, zone_id) VALUES (%s, %s, ST_GeomFromEWKT(%s), %s)", (sub_id, kind, e["snapped"], zid))
+        c.execute("INSERT INTO client.report (sub_id, kind, geom, zone_id, via) VALUES (%s, %s, ST_GeomFromEWKT(%s), %s, %s)", (sub_id, kind, e["snapped"], zid, via))
         res = vote(c, zid, sub_id, True, now)        # recorded, so this person is not asked about it and a later No replaces it
         return {"ok": True, "merged": True, "zone_id": zid, "road": road, "status": res["status"]}
 
@@ -108,7 +109,8 @@ def create(c, sub_id: int, kind: str, lat: float, lng: float, now: datetime | No
     ir_id = c.execute("INSERT INTO ingest.advisory_ir (msg_id, event_type, cause, ir, model_ver, confidence) VALUES (%s, %s, %s, %s, 'crowd-pin', %s) RETURNING ir_id",
                       (msg_id, event_type, cause, json.dumps(ir), ir["confidence"])).fetchone()["ir_id"]
     out = zones.commit_zone(c, z, ir_id, city_id)
-    c.execute("INSERT INTO client.report (sub_id, kind, geom, zone_id) VALUES (%s, %s, ST_GeomFromEWKT(%s), %s)", (sub_id, kind, e["snapped"], out.get("zone_id")))
+    c.execute("INSERT INTO client.report (sub_id, kind, geom, zone_id, via) VALUES (%s, %s, ST_GeomFromEWKT(%s), %s, %s)",
+              (sub_id, kind, e["snapped"], out.get("zone_id"), via))
     c.commit()
     return {"ok": True, "merged": out["status"] == "MERGED", "zone_id": out.get("zone_id"), "road": road, "status": out["status"]}
 

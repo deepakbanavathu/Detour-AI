@@ -561,3 +561,363 @@ def test_console_usage_card_and_deciding_a_skipped_stretch(open_page):
     skipped.locator('[data-as="NO_ENTRY"]').click()
     p.wait_for_selector("#toast:not([hidden])")
     assert "Preview data cannot be changed" in p.inner_text("#toast")
+
+
+# ---------------------------------------------------------------- voice reports on the live route page (VOICE-HERE)
+
+# The approved word table (PLAN-VOICE-HERE D6b). The page's own table must equal it: a new word is a decision, not an edit.
+VOICE_WORDS = {
+    "WATER": ["water", "waterlogging", "water logging", "flood", "flooded", "flooding", "నీళ్లు", "నీళ్ళు", "నీరు", "వరద", "neellu", "neeru",
+              "पानी", "जलभराव", "बाढ़", "paani", "pani"],
+    "CLOSED": ["road closed", "closed", "road block", "blocked", "barricade", "మూసేశారు", "మూసివేశారు", "బంద్", "బ్లాక్", "bandh",
+               "बंद", "रास्ता बंद", "रोड बंद", "band"],
+    "ACCIDENT": ["accident", "crash", "collision", "యాక్సిడెంట్", "ప్రమాదం", "एक्सीडेंट", "दुर्घटना", "हादसा"],
+}
+VOICE_NOT = ["no", "not", "clear", "cleared", "gone", "open", "opened", "లేదు", "లేవు", "తీసేశారు", "नहीं", "साफ", "खुल गया"]
+ON_ROAD = (78.3950, 17.4400)                     # a point on the trip fixture's road
+NOT_CAUGHT = "I did not catch that. Nothing was sent."
+
+
+def _preview_started(open_page, speech="fake"):
+    p = open_page("card.html", "?tick=600000", width=390, height=800, speech=speech)
+    p.wait_for_selector(".rt")
+    p.click("#go")
+    return p
+
+
+def _listen(p, at=ON_ROAD):
+    """A position, the microphone agreed to earlier, one tap on Speak: the page is now listening."""
+    p.evaluate(f"onPosition({at[0]}, {at[1]}); localStorage.setItem('voice-ok', 'yes')")
+    p.click("#voice-open")
+    p.wait_for_function("window.__rec.live !== null")
+
+
+def _said_since(p, n):
+    return p.evaluate("n => window.__said.slice(n)", n)
+
+
+def test_the_pages_word_table_is_the_approved_one_and_no_word_means_two_things(open_page):
+    p = open_page("card.html", width=390, height=800, speech="fake")
+    p.wait_for_selector(".rt")
+    assert p.evaluate("VOICE_WORDS") == VOICE_WORDS and p.evaluate("VOICE_NOT") == VOICE_NOT
+    every = [w for ws in VOICE_WORDS.values() for w in ws] + VOICE_NOT
+    assert len(every) == len(set(every)), "a word sits under two kinds, or is also a 'not there' word"
+
+
+@pytest.mark.parametrize("kind", list(VOICE_WORDS))
+def test_each_approved_word_becomes_its_report_kind(open_page, kind):
+    p = open_page("card.html", width=390, height=800, speech="fake")
+    p.wait_for_selector(".rt")
+    words = VOICE_WORDS[kind]
+    got = p.evaluate("ws => ws.map(w => heard([w]))", words)
+    assert got == [kind] * len(words), dict(zip(words, got, strict=True))
+    assert p.evaluate("ws => ws.map(w => heard(['Umm, ' + w.toUpperCase() + ' here!']))", words) == [kind] * len(words)      # inside a sentence, any case
+
+
+@pytest.mark.parametrize("alts, expect", [
+    (["there is water on the road"], "WATER"), (["ఇక్కడ నీళ్లు ఉన్నాయి"], "WATER"), (["यहाँ पानी भरा है"], "WATER"),
+    (["the road is closed"], "CLOSED"), (["रास्ता बंद है"], "CLOSED"), (["big accident"], "ACCIDENT"),
+    (["water", "what are"], "WATER"),                                     # a second guess that means nothing does not spoil the first
+    (["no water"], "NOT_THERE"), (["water cleared"], "NOT_THERE"), (["not flooded"], "NOT_THERE"), (["the accident is gone"], "NOT_THERE"),
+    (["నీళ్లు లేవు"], "NOT_THERE"), (["पानी नहीं है"], "NOT_THERE"), (["रास्ता खुल गया"], "UNKNOWN"),
+    (["water", "no water"], "NOT_THERE"),                                 # one guess says it is not there: do not report
+    (["accident and water"], "MANY"), (["water", "accident"], "MANY"),
+    ([], "UNKNOWN"), ([""], "UNKNOWN"), (["hello there"], "UNKNOWN"), (["traffic jam"], "UNKNOWN"),
+    (["my husband abandoned the bandage"], "UNKNOWN"),                    # whole words only: "band" is not in "husband"
+    (["the road is open"], "UNKNOWN"),
+])
+def test_what_a_sentence_means(open_page, alts, expect):
+    p = open_page("card.html", width=390, height=800, speech="fake")
+    p.wait_for_selector(".rt")
+    assert p.evaluate("a => heard(a)", alts) == expect
+
+
+def test_speak_button_needs_a_recogniser_the_switch_and_a_started_trip(open_page, open_trip, make_trip_pack):
+    p = open_page("card.html", "?tick=600000", width=390, height=800, speech="fake")
+    p.wait_for_selector(".rt")
+    assert p.is_hidden("#voice-open") and p.is_visible("#report-open")              # before Start
+    p.click("#go")
+    assert p.is_visible("#voice-open") and p.inner_text("#voice-open").strip() == "Speak" and p.is_visible("#voice-line")
+    p.evaluate("pack.voice = false; prepare()")                                      # the server's switch is off
+    assert p.is_hidden("#voice-open") and p.is_hidden("#voice-line") and p.is_visible("#report-open")
+
+    q = _preview_started(open_page, speech="none")                                   # a browser with no recogniser
+    assert q.is_hidden("#voice-open") and q.is_hidden("#voice-line") and q.is_visible("#report-open")
+
+    old = make_trip_pack()
+    del old["voice"]                                                                 # a pack from a server that knows nothing of voice
+    r = open_trip(pack=old)
+    r.wait_for_selector("#report-open:not([hidden])")
+    assert r.is_hidden("#voice-open") and r.is_hidden("#voice-line")
+    assert p.errors == [] and q.errors == [] and r.errors == []
+
+
+def test_first_use_explains_where_the_voice_goes_and_is_asked_until_agreed(open_page):
+    p = _preview_started(open_page)
+    p.evaluate(f"onPosition({ON_ROAD[0]}, {ON_ROAD[1]})")
+    p.click("#voice-open")
+    assert p.is_visible("#voice-ask") and p.evaluate("window.__rec.started") == 0
+    text = p.inner_text("#voice-ask")
+    assert "Report by voice?" in text and "Say what you see: water, road closed or accident." in text
+    assert "(Google on Android, Apple on iPhone)" in text and "never the sound or the words" in text
+    assert p.inner_text("#voice-yes") == "Use the microphone" and p.inner_text("#voice-no") == "No thanks"
+    p.click("#voice-no")
+    assert p.is_hidden("#voice-ask") and p.evaluate("window.__rec.started") == 0 and p.evaluate("localStorage.getItem('voice-ok')") is None
+    p.click("#voice-open")
+    p.click("#voice-yes")
+    p.wait_for_function("window.__rec.live !== null")
+    assert p.is_hidden("#voice-ask") and p.evaluate("localStorage.getItem('voice-ok')") == "yes"
+    p.evaluate("window.__rec.fail('no-speech')")
+    p.click("#voice-open")
+    assert p.is_hidden("#voice-ask") and p.evaluate("window.__rec.started") == 2, "asked once per phone"
+    assert p.errors == []
+
+
+def test_the_page_is_silent_while_it_listens_and_says_the_held_instruction_after(open_page):
+    p = _preview_started(open_page)
+    _listen(p)
+    assert p.inner_text("#voice-open").strip() == "Listening" and p.evaluate("window.__hushed") >= 1
+    assert p.evaluate("window.__rec.lang") == "en-IN"
+    n = p.evaluate("window.__said.length")
+    p.evaluate("speak('In 300 metres, turn right'); speak('Turn right onto Road No 36')")
+    assert _said_since(p, n) == [], "nothing is said while the microphone is open"
+    p.evaluate("window.__rec.fail('no-speech')")
+    assert _said_since(p, n) == [NOT_CAUGHT, "Turn right onto Road No 36"]
+    assert p.inner_text("#voice-open").strip() == "Speak"
+    p.click("#voice-open")                                                           # a second tap while listening stops it
+    p.wait_for_function("window.__rec.live !== null")
+    p.click("#voice-open")
+    assert p.evaluate("window.__rec.live") is None and p.inner_text("#toast") == "Cancelled. Nothing was sent."
+    assert p.errors == []
+
+
+def test_a_voice_report_is_said_back_then_sent_from_where_the_rider_spoke(open_trip):
+    p = open_trip(clock=True)
+    p.wait_for_selector("#voice-open:not([hidden])")
+    _listen(p)
+    p.evaluate("window.__rec.hear('there is water on the road')")
+    assert p.is_visible("#voice-wait") and p.inner_text("#voice-wait-text") == "Water on the road. Sending in 5"
+    assert p.evaluate("window.__said.at(-1)") == "Water on the road. Sending. Tap to cancel."
+    assert p.is_hidden("#voice-open"), "no second report while one is waiting"
+    p.evaluate("onPosition(78.3962, 17.4400)")                                       # the rider keeps moving while it counts down
+    p.clock.run_for(3000)                                                            # real time also passes, so two seconds are left spare
+    assert p.posts == [] and p.inner_text("#voice-wait-text") in ("Water on the road. Sending in 2", "Water on the road. Sending in 1")
+    p.clock.run_for(2500)
+    p.wait_for_function("document.getElementById('toast').textContent.startsWith('Reported on')")
+    assert p.posts == [{"kind": "WATER", "lat": 17.44, "lng": 78.395, "via": "VOICE"}]
+    assert p.is_hidden("#voice-wait") and p.is_visible("#voice-open") and p.inner_text("#toast") == "Reported on Road No 36. Thank you."
+    assert p.evaluate("window.__said.at(-1)") == "Reported on Road No 36. Thank you."
+    assert p.errors == []
+
+
+def test_cancel_within_five_seconds_sends_nothing(open_trip):
+    p = open_trip(clock=True)
+    p.wait_for_selector("#voice-open:not([hidden])")
+    _listen(p)
+    p.evaluate("window.__rec.hear('accident')")
+    assert p.inner_text("#voice-wait-text") == "An accident. Sending in 5" and p.inner_text("#voice-cancel") == "Cancel"
+    p.clock.run_for(3000)
+    p.click("#voice-cancel")
+    assert p.is_hidden("#voice-wait") and p.inner_text("#toast") == "Cancelled. Nothing was sent."
+    assert p.evaluate("window.__said.at(-1)") == "Cancelled. Nothing was sent."
+    p.clock.run_for(10000)
+    assert p.posts == []
+    _listen(p)                                                                       # a cancelled report is not a repeat
+    p.evaluate("window.__rec.hear('accident')")
+    assert p.is_visible("#voice-wait") and p.errors == []
+
+
+@pytest.mark.parametrize("do, shown, spoken", [
+    ("window.__rec.hear('hello there')", NOT_CAUGHT, True),
+    ("window.__rec.hear('no water here')", NOT_CAUGHT, True),
+    ("window.__rec.fail('no-speech')", NOT_CAUGHT, True),
+    ("window.__rec.hear('accident and water')", "I heard more than one thing. Nothing was sent. Say one.", True),
+    ("window.__rec.fail('not-allowed')", "The microphone is blocked for this page. Use the Report button.", False),
+    ("window.__rec.fail('network')", "No connection. Nothing was sent.", True),
+])
+def test_what_voice_cannot_use_sends_nothing_and_says_so(open_trip, do, shown, spoken):
+    p = open_trip()
+    p.wait_for_selector("#voice-open:not([hidden])")
+    _listen(p)
+    n = p.evaluate("window.__said.length")
+    p.evaluate(do)
+    assert p.inner_text("#toast") == shown and p.is_hidden("#voice-wait") and p.posts == []
+    assert _said_since(p, n) == ([shown] if spoken else [])
+    assert p.inner_text("#voice-open").strip() == "Speak" and p.errors == []
+
+
+def test_a_recogniser_that_never_answers_is_stopped_after_eight_seconds(open_trip):
+    p = open_trip(clock=True)
+    p.wait_for_selector("#voice-open:not([hidden])")
+    _listen(p)
+    p.clock.run_for(5000)                                                            # real time also passes, so three seconds are left spare
+    assert p.evaluate("window.__rec.live") is not None
+    p.clock.run_for(3500)
+    assert p.evaluate("window.__rec.live") is None and p.inner_text("#toast") == NOT_CAUGHT and p.posts == []
+
+
+def test_the_phones_microphone_question_does_not_use_up_the_eight_seconds(open_trip):
+    p = open_trip(clock=True)
+    p.wait_for_selector("#voice-open:not([hidden])")
+    p.evaluate("window.__rec.lateStart = true")                                     # the phone is asking for the microphone
+    _listen(p)
+    p.clock.run_for(20000)
+    assert p.evaluate("window.__rec.live") is not None, "still waiting for the rider to answer the phone's question"
+    p.evaluate("window.__rec.begin()")                                              # answered: listening starts now
+    p.clock.run_for(5000)
+    assert p.evaluate("window.__rec.live") is not None
+    p.clock.run_for(3500)
+    assert p.evaluate("window.__rec.live") is None and p.inner_text("#toast") == NOT_CAUGHT and p.posts == []
+
+
+def test_a_recogniser_that_never_starts_is_stopped_after_thirty_seconds(open_trip):
+    p = open_trip(clock=True)
+    p.wait_for_selector("#voice-open:not([hidden])")
+    p.evaluate("window.__rec.lateStart = true")
+    _listen(p)
+    p.clock.run_for(27000)
+    assert p.evaluate("window.__rec.live") is not None
+    p.clock.run_for(4500)
+    assert p.evaluate("window.__rec.live") is None and p.inner_text("#voice-open").strip() == "Speak"
+    assert p.posts == [] and p.errors == []
+
+
+def test_a_recogniser_that_never_ends_cannot_leave_the_page_mute(open_trip):
+    p = open_trip(clock=True)
+    p.wait_for_selector("#voice-open:not([hidden])")
+    _listen(p)
+    p.evaluate("window.__rec.stuck = true")                                         # stop() and abort() now do nothing
+    p.clock.run_for(12000)
+    assert p.inner_text("#voice-open").strip() == "Speak" and p.inner_text("#toast") == NOT_CAUGHT
+    n = p.evaluate("window.__said.length")
+    p.evaluate("speak('Turn right onto Road No 36')")
+    assert _said_since(p, n) == ["Turn right onto Road No 36"], "guidance is heard again"
+    assert p.posts == [] and p.errors == []
+
+
+def test_the_same_thing_said_again_at_the_same_place_is_not_sent_twice(open_trip):
+    p = open_trip(clock=True)
+    p.wait_for_selector("#voice-open:not([hidden])")
+
+    def say(words, at):
+        p.evaluate("document.getElementById('toast').hidden = true")
+        _listen(p, at)
+        p.evaluate("w => window.__rec.hear(w)", words)
+
+    say("water", ON_ROAD)
+    p.clock.run_for(5500)
+    p.wait_for_function("document.getElementById('toast').textContent.startsWith('Reported on')")
+    assert len(p.posts) == 1
+    say("flooding here", (78.3955, 17.4400))                                         # about 50 m on, seconds later
+    assert p.inner_text("#toast") == "You already reported that here." and p.is_hidden("#voice-wait")
+    assert p.evaluate("window.__said.at(-1)") == "You already reported that here."
+    p.clock.run_for(6000)
+    assert len(p.posts) == 1
+    say("accident", (78.3955, 17.4400))                                              # another kind is another report
+    assert p.is_visible("#voice-wait")
+    p.click("#voice-cancel")
+    say("water", (78.3975, 17.4400))                                                 # 260 m further is another place
+    assert p.is_visible("#voice-wait")
+    p.click("#voice-cancel")
+    p.clock.run_for(61000)
+    say("water", ON_ROAD)                                                            # and a minute later it may be said again
+    assert p.is_visible("#voice-wait") and p.errors == []
+
+
+@pytest.mark.parametrize("answer, shown", [
+    ({"ok": True, "reason": None, "merged": True, "road": "Road No 36"}, "Thanks. That confirms a report already on Road No 36."),
+    ({"ok": False, "reason": "limit", "merged": False, "road": None}, "You have reached today's limit for reports."),
+    ({"ok": False, "reason": "no_road", "merged": False, "road": None}, "That spot is not on a road I know."),
+    ("offline", "No connection. Nothing was sent."),
+])
+def test_the_answer_to_a_voice_report_is_shown_and_spoken(open_trip, answer, shown):
+    p = open_trip(clock=True)
+    p.report_answer = answer
+    p.wait_for_selector("#voice-open:not([hidden])")
+    _listen(p)
+    p.evaluate("window.__rec.hear('road closed')")
+    p.clock.run_for(5500)
+    p.wait_for_function("t => document.getElementById('toast').textContent === t", arg=shown)
+    assert [x["kind"] for x in p.posts] == ["CLOSED"] and p.evaluate("window.__said.at(-1)") == shown
+    if not answer == "offline" and not answer["ok"]:                                 # a report that was refused may be said again
+        _listen(p)
+        p.evaluate("window.__rec.hear('road closed')")
+        assert p.is_visible("#voice-wait")
+
+
+def test_voice_needs_a_position_and_a_connection_before_it_listens(open_trip):
+    p = open_trip()
+    p.wait_for_selector("#voice-open:not([hidden])")
+    p.evaluate("localStorage.setItem('voice-ok', 'yes')")
+    p.click("#voice-open")
+    assert p.inner_text("#toast") == "Press Start first, so the report is pinned where you are." and p.evaluate("window.__rec.started") == 0
+    p.evaluate(f"onPosition({ON_ROAD[0]}, {ON_ROAD[1]})")
+    p.context.set_offline(True)
+    p.click("#voice-open")
+    assert p.inner_text("#toast") == "No connection. Nothing was sent." and p.evaluate("window.__rec.started") == 0
+    p.context.set_offline(False)
+    p.click("#voice-open")
+    p.wait_for_function("window.__rec.live !== null")
+
+
+def test_voice_listens_in_the_phones_language_and_the_rider_can_change_it(open_trip):
+    p = open_trip(locale="te-IN")
+    p.wait_for_selector("#voice-open:not([hidden])")
+    assert p.inner_text("#voice-line") == "Voice reports listen in: Telugu. Change"
+    _listen(p)
+    assert p.evaluate("window.__rec.lang") == "te-IN"
+    p.evaluate("window.__rec.hear('ఇక్కడ నీళ్లు ఉన్నాయి')")
+    assert p.inner_text("#voice-wait-text").startswith("Water on the road.")
+    p.click("#voice-cancel")
+    p.click("#voice-lang")
+    assert p.inner_text("#voice-line") == "Voice reports listen in: Hindi. Change"
+    p.click("#voice-lang")
+    assert p.inner_text("#voice-line") == "Voice reports listen in: English. Change" and p.evaluate("localStorage.getItem('voice-lang')") == "en-IN"
+    _listen(p)
+    assert p.evaluate("window.__rec.lang") == "en-IN"
+    q = open_trip(locale="fr-FR")                                                    # any other phone language: English
+    q.wait_for_selector("#voice-open:not([hidden])")
+    assert q.inner_text("#voice-line") == "Voice reports listen in: English. Change"
+    assert p.errors == [] and q.errors == []
+
+
+def test_a_tapped_report_from_a_trip_is_sent_as_a_tap(open_trip):
+    p = open_trip(speech="none")
+    p.wait_for_selector("#report-open:not([hidden])")
+    p.evaluate(f"onPosition({ON_ROAD[0]}, {ON_ROAD[1]})")
+    p.click("#report-open")
+    p.click('.kind[data-kind="WATER"]')
+    p.wait_for_function("document.getElementById('toast').textContent.startsWith('Reported on')")
+    assert p.posts == [{"kind": "WATER", "lat": 17.44, "lng": 78.395, "via": "TAP"}] and p.errors == []
+
+
+def test_voice_in_preview_goes_through_every_step_and_sends_nothing(open_page):
+    p = _preview_started(open_page)
+    p.clock.install()
+    _listen(p, at=(78.3935, 17.4469))
+    p.evaluate("window.__rec.hear('accident')")
+    assert p.inner_text("#voice-wait-text") == "An accident. Sending in 5"
+    p.clock.run_for(5500)
+    p.wait_for_function("document.getElementById('toast').textContent === 'Preview: nothing was sent.'")
+    assert p.is_hidden("#voice-wait") and p.errors == []
+
+
+@pytest.mark.parametrize("width, height", [(360, 640), (390, 800), (844, 390)])
+def test_speak_report_and_cancel_fit_the_screen(open_trip, width, height):
+    p = open_trip(width=width, height=height)
+    p.wait_for_selector("#voice-open:not([hidden])")
+    p.evaluate(f"onPosition({ON_ROAD[0]}, {ON_ROAD[1]})")
+    v, r = p.locator("#voice-open").bounding_box(), p.locator("#report-open").bounding_box()
+    for box in (v, r):
+        assert box["x"] >= 0 and box["x"] + box["width"] <= width and box["y"] >= 0 and box["y"] + box["height"] <= height
+    upright = height > width
+    if upright:
+        assert v["y"] + v["height"] <= r["y"], "Speak sits above Report and does not cover it"
+    else:
+        assert v["x"] + v["width"] <= r["x"], "on its side the phone has little height: Speak sits beside Report"
+    _listen(p)
+    p.evaluate("window.__rec.hear('water')")
+    c = p.locator("#voice-cancel").bounding_box()
+    assert c["height"] >= (56 if upright else 48) and c["width"] >= (width - 40 if upright else 300), "Cancel is big enough to hit without aiming"
+    assert c["x"] >= 0 and c["x"] + c["width"] <= width and c["y"] + c["height"] <= height
+    assert p.evaluate("document.documentElement.scrollWidth") <= width, "nothing widens the page"

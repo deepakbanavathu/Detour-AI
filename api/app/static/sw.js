@@ -1,5 +1,5 @@
 // DetourAI route card service worker: the card, its libraries and the last pack keep working with no network.
-const SHELL = "detour-card-v4";      // v4: the page title changed (Akrid DetourAI). v3: the map library is checked against a hash
+const SHELL = "detour-card-v5";      // v5: voice reports. v4: the page title changed (Akrid DetourAI). v3: the map library is checked against a hash
 const ASSETS = [
   "https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.min.js",
   "https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.min.css",

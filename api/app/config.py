@@ -48,6 +48,9 @@ ALERTS_PER_DAY = int(os.environ.get("ALERTS_PER_DAY", "4"))                  # 2
 CIFS_MIN_CONFIDENCE = float(os.environ.get("CIFS_MIN_CONFIDENCE", "0.75"))   # only zones at least this sure are published
 REPORTS_PER_DAY = int(os.environ.get("REPORTS_PER_DAY", "5"))
 CHECK_AFTER_MIN = int(os.environ.get("CHECK_AFTER_MIN", "20"))               # "still blocked?" this long after an alert
+# Spoken reports on the live route page. Off unless set to exactly 1: the phone's browser sends the rider's voice to
+# its own speech service, so this is switched on deliberately, after it has been tried on real phones.
+VOICE_REPORTS = os.environ.get("VOICE_REPORTS", "") == "1"
 
 # Route searches anyone can start (the pack, status and re-route addresses). Estimates, per server process: the live
 # route page asks for status once a minute, so 30 a minute per route or trip leaves room for reloads.

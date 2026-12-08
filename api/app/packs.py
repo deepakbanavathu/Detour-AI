@@ -11,7 +11,7 @@ import re
 from datetime import datetime, timezone
 
 from . import maps, profiles, routing
-from .config import CITY_ID, PII_KEY
+from .config import CITY_ID, PII_KEY, VOICE_REPORTS
 from .db import conn
 
 MAX_SHARED = 0.40                 # an alternate may share at most this fraction of its own length with an earlier route
@@ -292,6 +292,12 @@ TRIP_PROFILE = {"2W": "2W", "4W": "4W_HATCH", "BOTH": "2W"}       # 'both' rides
 
 def valid_token(token: str) -> bool:
     return bool(TOKEN_RE.match(token or ""))
+
+
+def for_page(pack: dict) -> dict:
+    """A trip's pack as the live route page gets it: the kept pack plus what the server allows today.
+    Added to a copy when the pack is sent, so the stored pack never carries a setting that may change."""
+    return {**pack, "voice": VOICE_REPORTS}
 
 
 def _trip(c, token: str, cached: bool = True) -> dict | None:

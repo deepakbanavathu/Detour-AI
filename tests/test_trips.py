@@ -73,3 +73,66 @@ def test_route_command_asks_the_store_for_links_once_set_up():
     s, replies, effects = chat.step({"step": "HOME", "data": {"profile": "2W"}}, {"kind": "text", "text": "route"})
     assert effects == [] and "once your route is set up" in replies[0]["text"]
     assert "ROUTE" in chat.HELP
+
+
+# ---------------------------------------------------------------- voice reports: the switch, and how a report was made
+
+def test_the_page_is_told_whether_voice_reports_are_on_and_the_stored_pack_is_left_alone(monkeypatch):
+    stored = {"name": "Morning trip", "routes": {}}
+    monkeypatch.setattr(packs, "VOICE_REPORTS", True)
+    assert packs.for_page(stored) == {"name": "Morning trip", "routes": {}, "voice": True}
+    assert "voice" not in stored, "the field is added to what is sent, never to what is kept"
+    monkeypatch.setattr(packs, "VOICE_REPORTS", False)
+    assert packs.for_page(stored)["voice"] is False
+
+
+def test_voice_reports_are_off_unless_the_setting_is_exactly_one(monkeypatch):
+    import importlib
+
+    from app import config
+    try:
+        for value, on in ((None, False), ("", False), ("0", False), ("true", False), ("1", True)):
+            if value is None:
+                monkeypatch.delenv("VOICE_REPORTS", raising=False)
+            else:
+                monkeypatch.setenv("VOICE_REPORTS", value)
+            assert importlib.reload(config).VOICE_REPORTS is on, value
+    finally:
+        monkeypatch.undo()
+        importlib.reload(config)
+
+
+def test_the_trip_addresses_carry_the_switch_and_how_a_report_was_made(monkeypatch):
+    from contextlib import contextmanager
+
+    from starlette.testclient import TestClient
+
+    from app import main
+    from app.channels import reports
+    from app.routers import trips
+
+    token = "ab" * 16
+    seen = []
+
+    @contextmanager
+    def no_db():
+        yield type("Conn", (), {"commit": lambda self: None})()
+
+    def create(c, sub_id, kind, lat, lng, **kw):
+        seen.append((sub_id, kind, kw))
+        return {"ok": True, "road": "Road No 36"}
+
+    monkeypatch.setattr(packs, "trip_get", lambda t, rebuild=False: {"name": "Morning trip", "token": t})
+    monkeypatch.setattr(packs, "VOICE_REPORTS", True)
+    monkeypatch.setattr(trips, "conn", no_db)
+    monkeypatch.setattr(trips, "_trip_or_404", lambda c, t, cached=False: {"sub_id": 7})
+    monkeypatch.setattr(reports, "create", create)
+    api = TestClient(main.app)                                        # no start-up: nothing here needs the database
+    assert api.get(f"/v1/trips/{token}").json() == {"name": "Morning trip", "token": token, "voice": True}
+    body = {"kind": "WATER", "lat": 17.44, "lng": 78.39}
+    report = f"/v1/trips/{token}/report"
+    assert api.post(report, json=body).json()["ok"] is True          # a page saved before voice existed sends no `via`
+    assert api.post(report, json={**body, "via": "VOICE"}).status_code == 200
+    assert api.post(report, json={**body, "via": "CHAT"}).status_code == 422      # the page cannot claim to be the chat
+    assert api.post(report, json={**body, "via": "shout"}).status_code == 422
+    assert seen == [(7, "WATER", {"via": "TAP"}), (7, "WATER", {"via": "VOICE"})]

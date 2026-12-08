@@ -148,7 +148,7 @@ def apply(c, channel: str, raw_id: str, idh: bytes, state: dict, effects: list[d
             if sid is None:
                 extra.append(chat.text("Finish setting up your route first, then you can report."))
                 continue
-            res = reports.create(c, sid, e["kind"], e["lat"], e["lng"])
+            res = reports.create(c, sid, e["kind"], e["lat"], e["lng"], via="CHAT")
             if not res["ok"]:
                 extra.append(chat.text("That pin is not on a road I know. Send REPORT again and share a pin on the road itself." if res["reason"] == "no_road"
                                        else "You have reached today's limit for reports. Thank you for the ones you sent."))

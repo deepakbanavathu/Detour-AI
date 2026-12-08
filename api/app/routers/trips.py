@@ -37,6 +37,7 @@ class TripReportIn(BaseModel):
     kind: str = Field(pattern="^(WATER|CLOSED|ACCIDENT)$")
     lat: float = Field(ge=-90, le=90)
     lng: float = Field(ge=-180, le=180)
+    via: str = Field("TAP", pattern="^(TAP|VOICE)$", description="how the rider made it; a page saved before voice existed sends none")
 
 
 class TripConfirmIn(BaseModel):
@@ -75,7 +76,7 @@ def trip_manifest(token: str):
 def trip_pack(token: str, rebuild: bool = False, x_admin_token: Annotated[str | None, Header()] = None):
     try:
         with _public_compute(f"trip:{token}", x_admin_token):
-            return packs.trip_get(token, rebuild)
+            return packs.for_page(packs.trip_get(token, rebuild))
     except LookupError as e:
         raise HTTPException(404, str(e)) from None
     except (ValueError, routing.NoRoute) as e:
@@ -93,11 +94,12 @@ def trip_status(token: str, x_admin_token: Annotated[str | None, Header()] = Non
 
 @router.post("/v1/trips/{token}/report")
 def trip_report(token: str, body: TripReportIn):
-    """One tap on the live route page: what the person sees, at the phone's position. Same rules as REPORT in chat."""
+    """One tap, or a spoken word, on the live route page: what the person sees, at the phone's position.
+    Same rules as REPORT in chat, whichever way it was made."""
     from ..channels import reports
     with conn() as c:
         t = _trip_or_404(c, token)
-        res = reports.create(c, t["sub_id"], body.kind, body.lat, body.lng)
+        res = reports.create(c, t["sub_id"], body.kind, body.lat, body.lng, via=body.via)
         c.commit()
     return {"ok": res["ok"], "reason": res.get("reason"), "merged": res.get("merged", False), "road": res.get("road")}
 
@@ -136,7 +138,7 @@ def trip_feedback(token: str, body: TripFeedbackIn):
         t = _trip_or_404(c, token)
         res = feedback.record(c, t["sub_id"], body.kind, packs.TRIP_PROFILE.get(t["profile"], "2W"), body.lat, body.lng)
         if res["ok"] and body.kind == "BLOCKED":
-            reports.create(c, t["sub_id"], "CLOSED", body.lat, body.lng)
+            reports.create(c, t["sub_id"], "CLOSED", body.lat, body.lng, via="TAP")
             c.commit()
     return res
 

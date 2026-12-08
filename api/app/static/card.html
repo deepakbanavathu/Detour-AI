@@ -66,6 +66,13 @@ button{font:inherit;color:inherit} :focus-visible{outline:3px solid var(--divert
 .sheet .yes{width:100%;border:0;background:var(--inform);color:#fff;border-radius:6px;padding:13px;font-weight:600;font-size:16px;cursor:pointer}
 .more button.link{border:0;background:none;padding:0;color:var(--inform);font:inherit;font-weight:600;cursor:pointer;text-decoration:underline}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(120px + env(safe-area-inset-bottom,0px));z-index:11;background:var(--asphalt);color:#fff;padding:9px 14px;border-radius:6px;font-weight:600;font-size:14px;max-width:calc(100% - 24px);text-align:center}
+.tool.voice{display:inline-flex;align-items:center;gap:6px} .tool.voice svg{display:block;flex:none}
+.tool.voice[aria-pressed="true"]{background:var(--inform);border-color:var(--inform);color:#fff}
+.wait{background:var(--surface);border-top:3px solid var(--stop);padding:10px 12px}
+.wait p{margin:0 0 8px;font-weight:800;font-size:18px;line-height:1.25}
+.wait button{width:100%;min-height:64px;border:0;border-radius:6px;background:var(--ink);color:var(--surface);font-weight:800;font-size:20px;cursor:pointer}
+/* a phone on its side has little height: the map buttons sit side by side and the waiting report takes one row */
+@media (max-height:480px){ .tools{grid-auto-flow:column;align-items:end} .wait{display:flex;gap:12px;align-items:center} .wait p{margin:0;flex:1} .wait button{width:auto;flex:2;min-height:48px} }
 </style>
 </head>
 <body>
@@ -84,6 +91,7 @@ button{font:inherit;color:inherit} :focus-visible{outline:3px solid var(--divert
   <div id="map" aria-label="Map"></div>
   <div class="tools">
     <button class="tool" id="recenter" hidden>Back to my position</button>
+    <button class="tool voice" id="voice-open" title="Report by voice" aria-pressed="false" hidden><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="1.5" width="5" height="8" rx="2.5" fill="currentColor"/><path d="M3 7.5a5 5 0 0 0 10 0M8 12.5v2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><span id="voice-open-text">Speak</span></button>
     <button class="tool report" id="report-open" hidden>Report</button>
   </div>
 </div>
@@ -94,6 +102,7 @@ button{font:inherit;color:inherit} :focus-visible{outline:3px solid var(--divert
     <div class="opts"><button data-why="BLOCKED">Road blocked</button><button data-why="GATE_CLOSED">Gate closed</button><button data-why="TOO_NARROW">Too narrow</button><button data-why="CHOICE">My choice</button></div>
   </div>
   <div class="alert" id="ask" role="alert" hidden><span id="ask-text"></span><span class="pair"><button id="ask-yes">Still blocked</button><button class="quiet" id="ask-no">Clear now</button></span></div>
+  <div class="wait" id="voice-wait" role="group" aria-label="Voice report waiting to be sent" hidden><p id="voice-wait-text"></p><button id="voice-cancel">Cancel</button></div>
   <nav class="bar" id="bar" aria-label="Routes"></nav>
   <div class="more" id="more" hidden></div>
 </div>
@@ -121,6 +130,14 @@ button{font:inherit;color:inherit} :focus-visible{outline:3px solid var(--divert
     wrong on the map, so it gets fixed for everyone.</p>
   <button class="yes" id="share-yes">Yes, share</button>
   <button class="cancel" id="share-no">No thanks</button>
+</section>
+<section class="sheet" id="voice-ask" role="dialog" aria-modal="true" aria-labelledby="voice-ask-h" hidden>
+  <h2 id="voice-ask-h">Report by voice?</h2>
+  <p>Say what you see: water, road closed or accident. Your phone's browser turns your voice into words with its own
+    speech service (Google on Android, Apple on iPhone). Akrid DetourAI receives only the kind of report and where you
+    are, never the sound or the words.</p>
+  <button class="yes" id="voice-yes">Use the microphone</button>
+  <button class="cancel" id="voice-no">No thanks</button>
 </section>
 <div class="toast" id="toast" role="status" hidden></div>
 <script>
@@ -172,12 +189,13 @@ function demoPack(){
          turns:turns(B, [[0,"Start on Hitec City Main Road","Hitec City Main Road"],[1,"Turn right onto Road No 36","Road No 36"],[4,"Turn left onto Road No 45","Road No 45"],[7,"Continue onto KBR Park Road","KBR Park Road"]])}},
     hazards:[{report_id:7, kind:"ACCIDENT", confirmed:false, lat:17.4322, lng:78.4335}],
     notice:"Waterlogging at Jubilee Hills Check Post, until about 9:40 am. Route A goes round it, about 12 min longer than usual.",
-    maps_url:"https://www.google.com/maps/dir/?api=1&destination=17.41260%2C78.44800&travelmode=two-wheeler", waze_url:"https://waze.com/ul?ll=17.41260%2C78.44800&navigate=yes&utm_source=detourai",
+    voice:true, maps_url:"https://www.google.com/maps/dir/?api=1&destination=17.41260%2C78.44800&travelmode=two-wheeler", waze_url:"https://waze.com/ul?ll=17.41260%2C78.44800&navigate=yes&utm_source=detourai",
     zones:{type:"FeatureCollection",features:[{type:"Feature",properties:{zone_id:12,cause:"WATERLOGGING",status:"ACTIVE",label:"Waterlogging",where:"at Jubilee Hills Check Post",lat:17.4448,lng:78.4193},geometry:{type:"Polygon",coordinates:[[[78.4150,17.4462],[78.4226,17.4420],[78.4236,17.4434],[78.4160,17.4476],[78.4150,17.4462]]]}}]}};
 }
 
 /* ---------- state ---------- */
 let pack, source = "live", active = "A", lines = {}, map, me, pos = null, track = [], lastAlong = 0, spoken = new Set(), proposed = null, wake = null, simTimer = null;
+let voiceOn = false, listening = false, held = null;      // voice reports: allowed by the server, the microphone is open, what the page would have said meanwhile
 
 async function loadPack(){
   const key = cacheKey;
@@ -207,6 +225,7 @@ function renderBar(){
       <b>${r.label}: ${r.minutes} min</b><span>via ${esc((r.via || []).join(", ") || "local roads")}</span></button>`).join("")
     + (started() ? `<button class="go" id="go">Stop</button>` : `<button class="go wide" id="go">Start route ${active}</button>`);
   $("notice").hidden = !pack.notice || started();               // once moving, the map gets the room
+  showVoice();
 }
 $("bar").onclick = e => { const b = e.target.closest("[data-r]"); if (b) { setActive(b.dataset.r); return; } if (e.target.id === "go") toggleStart(); };
 
@@ -245,7 +264,10 @@ async function initMap(){
 }
 
 /* ---------- guidance ---------- */
-function speak(text){ try { if (!("speechSynthesis" in window)) return; const u = new SpeechSynthesisUtterance(text); u.lang = "en-IN"; speechSynthesis.speak(u); } catch {} }
+function speak(text){
+  // GUARD VOICE-HERE: while the microphone is open the page keeps quiet and holds the latest instruction, or it hears itself
+  if (listening) { held = text; return; }
+  try { if (!("speechSynthesis" in window)) return; const u = new SpeechSynthesisUtterance(text); u.lang = "en-IN"; speechSynthesis.speak(u); } catch {} }
 function guide(){
   const r = pack.routes[active], L = lines[active]; if (!r) return;
   let along = 0, off = null;
@@ -378,6 +400,8 @@ function hazardAhead(along){
 }
 
 /* ---------- report from the road, and "still blocked?" when passing a zone ---------- */
+const reportAnswer = (r, d) => !r.ok ? "The report could not be sent." : d.ok ? (d.merged ? `Thanks. That confirms a report already on ${d.road}.` : `Reported on ${d.road}. Thank you.`)
+  : d.reason === "limit" ? "You have reached today's limit for reports." : "That spot is not on a road I know.";      // the same words for a tap and for a spoken report
 const openSheet = on => { $("sheet").hidden = !on; $("scrim").hidden = !on; if (on) $("sheet").querySelector(".kind").focus(); };
 $("report-open").onclick = () => openSheet(true);
 $("sheet-cancel").onclick = $("scrim").onclick = () => openSheet(false);
@@ -389,10 +413,9 @@ $("sheet").addEventListener("click", async e => {
   const b = e.target.closest("[data-kind]"); if (!b) return; openSheet(false);
   if (!pos) { toast("Press Start first, so the report is pinned where you are."); return; }
   if (source === "preview") { toast("Preview: nothing was sent."); return; }
-  try { const r = await fetch(`/v1/trips/${tripToken}/report`, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({kind:b.dataset.kind, lat:pos[1], lng:pos[0]})});
+  try { const r = await fetch(`/v1/trips/${tripToken}/report`, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({kind:b.dataset.kind, lat:pos[1], lng:pos[0], via:"TAP"})});
         const d = await r.json();
-        toast(!r.ok ? "The report could not be sent." : d.ok ? (d.merged ? `Thanks. That confirms a report already on ${d.road}.` : `Reported on ${d.road}. Thank you.`)
-              : d.reason === "limit" ? "You have reached today's limit for reports." : "That spot is not on a road I know."); }
+        toast(reportAnswer(r, d)); }
   catch { toast("No connection. The report was not sent."); }
 });
 const askedZones = new Set();
@@ -409,9 +432,107 @@ function nearZone(){
     $("ask-yes").onclick = answer(true); $("ask-no").onclick = answer(false); $("ask").hidden = false; return; }
 }
 
+/* ---------- report by voice: one tap, a few words, said back before anything is sent ---------- */
+// GUARD VOICE-HERE: the approved words (plan D6b). A new word is a product decision; the page tests pin these two tables
+const VOICE_WORDS = {
+  WATER: ["water", "waterlogging", "water logging", "flood", "flooded", "flooding", "నీళ్లు", "నీళ్ళు", "నీరు", "వరద", "neellu", "neeru", "पानी", "जलभराव", "बाढ़", "paani", "pani"],
+  CLOSED: ["road closed", "closed", "road block", "blocked", "barricade", "మూసేశారు", "మూసివేశారు", "బంద్", "బ్లాక్", "bandh", "बंद", "रास्ता बंद", "रोड बंद", "band"],
+  ACCIDENT: ["accident", "crash", "collision", "యాక్సిడెంట్", "ప్రమాదం", "एक्सीडेंट", "दुर्घटना", "हादसा"]};
+const VOICE_NOT = ["no", "not", "clear", "cleared", "gone", "open", "opened", "లేదు", "లేవు", "తీసేశారు", "नहीं", "साफ", "खुल गया"];
+const VOICE_LANGS = [["en-IN", "English"], ["te-IN", "Telugu"], ["hi-IN", "Hindi"]];
+const VOICE_SEND_MS = 5000, VOICE_LISTEN_MS = 8000, VOICE_PROMPT_MS = 30e3, VOICE_AGAIN_MS = 60e3, VOICE_AGAIN_M = 100;
+const VOICE_SAY = {UNKNOWN:"I did not catch that. Nothing was sent.", NOT_THERE:"I did not catch that. Nothing was sent.", MANY:"I heard more than one thing. Nothing was sent. Say one.",
+  OFFLINE:"No connection. Nothing was sent.", CANCELLED:"Cancelled. Nothing was sent."};
+const Recogniser = window.SpeechRecognition || window.webkitSpeechRecognition;      // the phone browser's own; absent in some browsers
+// whole words of any script, in lower case, with a space at each end so " band " is not found in "husband"
+const voiceText = t => " " + String(t ?? "").normalize("NFC").replace(/[‌‍]/g, "").toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean).join(" ") + " ";
+const VOICE_KEYS = Object.entries(VOICE_WORDS).map(([kind, words]) => [kind, words.map(voiceText)]), VOICE_NO = VOICE_NOT.map(voiceText);
+function heard(alts){                              // what the recogniser's guesses mean: one kind of report, or the reason there is none
+  const kinds = new Set(); let not = false, many = false;
+  for (const a of alts || []) { const t = voiceText(a);
+    const here = VOICE_KEYS.filter(([, words]) => words.some(w => t.includes(w))).map(([kind]) => kind); if (!here.length) continue;
+    // GUARD VOICE-HERE: "no water" and "water cleared" must report nothing; any guess with a "not there" word stops the report
+    if (VOICE_NO.some(w => t.includes(w))) not = true;
+    if (here.length > 1) many = true; here.forEach(k => kinds.add(k)); }
+  return !kinds.size ? "UNKNOWN" : not ? "NOT_THERE" : many || kinds.size > 1 ? "MANY" : [...kinds][0];
+}
+let recog = null, voiceTimer = null, pending = null, lastVoice = null, voiceAgreed = false, voicePick = null;
+const voiceReady = () => !!Recogniser && voiceOn && canReport();
+const say = (text, aloud = true) => { toast(text); if (aloud) speak(text); };
+function voiceLang(){
+  let v = voicePick; try { v = v || localStorage.getItem("voice-lang"); } catch {}
+  if (VOICE_LANGS.some(l => l[0] === v)) return v;
+  const own = (navigator.language || "").slice(0, 2).toLowerCase(); return own === "te" ? "te-IN" : own === "hi" ? "hi-IN" : "en-IN";
+}
+function showVoice(){                              // the button and the language line follow the server's switch, the browser and the trip
+  $("voice-open").hidden = !(voiceReady() && started()) || !!pending;
+  $("voice-open").setAttribute("aria-pressed", String(listening)); $("voice-open-text").textContent = listening ? "Listening" : "Speak";
+  let el = $("voice-line");
+  if (!voiceReady()) { if (el) el.hidden = true; return; }
+  if (!el) { el = document.createElement("div"); el.id = "voice-line"; el.className = "more"; ($("share-line") || $("more")).after(el); }
+  el.hidden = false;
+  el.innerHTML = `Voice reports listen in: ${VOICE_LANGS.find(l => l[0] === voiceLang())[1]}. <button class="link" id="voice-lang">Change</button>`;
+  $("voice-lang").onclick = () => { voicePick = VOICE_LANGS[(VOICE_LANGS.findIndex(l => l[0] === voiceLang()) + 1) % VOICE_LANGS.length][0];
+    try { localStorage.setItem("voice-lang", voicePick); } catch {} showVoice(); };
+}
+const askVoice = on => { $("voice-ask").hidden = !on; $("scrim").hidden = !on; if (on) $("voice-yes").focus(); };
+$("voice-no").onclick = () => askVoice(false);
+$("scrim").addEventListener("click", () => { $("voice-ask").hidden = true; });
+addEventListener("keydown", e => { if (e.key === "Escape" && !$("voice-ask").hidden) askVoice(false); });
+$("voice-open").onclick = () => {
+  if (listening) { stopListening("CANCELLED"); return; }                             // a second tap stops it
+  if (!pos) { say("Press Start first, so the report is pinned where you are."); return; }
+  if (!navigator.onLine) { say(VOICE_SAY.OFFLINE); return; }
+  const at = pos.slice();                          // where the rider was when they spoke, not where they are 5 seconds later
+  let agreed = voiceAgreed; try { agreed = agreed || localStorage.getItem("voice-ok") === "yes"; } catch {}
+  if (agreed) { listen(at); return; }
+  $("voice-yes").onclick = () => { voiceAgreed = true; try { localStorage.setItem("voice-ok", "yes"); } catch {} askVoice(false); listen(at); };
+  askVoice(true);                                  // once per phone: where the voice goes, before the microphone is asked for
+};
+function listen(at){
+  const r = recog = new Recogniser(); r.lang = voiceLang(); r.interimResults = false; r.continuous = false; r.maxAlternatives = 5;
+  r.onresult = e => { const alts = []; for (let i = 0; i < e.results.length; i++) for (let j = 0; j < e.results[i].length; j++) alts.push(e.results[i][j].transcript);
+    r.outcome = heard(alts); };
+  r.onerror = e => { if (e.error === "aborted") return;                              // stopped by the page: the reason is already set
+    r.outcome = ["not-allowed", "service-not-allowed", "audio-capture"].includes(e.error) ? "BLOCKED" : e.error === "network" ? "OFFLINE" : "UNKNOWN"; };
+  r.onend = () => { if (recog !== r) return; clearTimeout(voiceTimer); recog = null; listening = false; showVoice();
+    voiceDone(r.outcome || "UNKNOWN", at); const h = held; held = null; if (h) speak(h); };
+  listening = true; held = null; try { speechSynthesis.cancel(); } catch {}
+  showVoice();
+  // the first start waits for the phone's microphone question, which can take longer than a spoken word: the listening window opens at `start`
+  r.onstart = () => { clearTimeout(voiceTimer); voiceTimer = setTimeout(() => stopListening("UNKNOWN"), VOICE_LISTEN_MS); };
+  voiceTimer = setTimeout(() => stopListening("UNKNOWN"), VOICE_PROMPT_MS);          // a recogniser that never answers is not left open
+  try { r.start(); } catch { r.onend(); }
+}
+function stopListening(why){ const r = recog; if (!r) return; r.outcome = why; try { r.abort(); } catch { r.onend(); }
+  // GUARD VOICE-HERE: a recogniser that never reports its end must not leave the page mute for the rest of the trip
+  setTimeout(() => { if (recog === r) r.onend(); }, 1000); }
+function voiceDone(outcome, at){
+  if (outcome === "BLOCKED") { say("The microphone is blocked for this page. Use the Report button.", false); return; }
+  if (VOICE_SAY[outcome]) { say(VOICE_SAY[outcome]); return; }
+  // a repeat would use up one of the day's reports and only confirm the rider's own
+  if (lastVoice && lastVoice.kind === outcome && Date.now() - lastVoice.t < VOICE_AGAIN_MS && hav(lastVoice.at, at) < VOICE_AGAIN_M) { say("You already reported that here."); return; }
+  pending = {kind: outcome, at, until: Date.now() + VOICE_SEND_MS};
+  const tick = () => { if (!pending) return; const left = pending.until - Date.now();
+    if (left <= 0) { const p = pending; endWait(); sendVoice(p.kind, p.at); return; }
+    $("voice-wait-text").textContent = `${HZ_WORDS[pending.kind]}. Sending in ${Math.ceil(left / 1000)}`; };
+  pending.timer = setInterval(tick, 250); $("voice-wait").hidden = false; showVoice(); tick();
+  speak(`${HZ_WORDS[outcome]}. Sending. Tap to cancel.`);
+}
+function endWait(){ if (!pending) return; clearInterval(pending.timer); pending = null; $("voice-wait").hidden = true; showVoice(); }
+$("voice-cancel").onclick = () => { if (!pending) return; endWait(); say(VOICE_SAY.CANCELLED); };
+async function sendVoice(kind, at){                // the same call as a tap, so every rule about reports applies unchanged
+  if (source === "preview") { say("Preview: nothing was sent."); return; }
+  try { const r = await fetch(`/v1/trips/${tripToken}/report`, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({kind, lat:at[1], lng:at[0], via:"VOICE"})});
+        const d = await r.json().catch(() => ({}));
+        if (r.ok && d.ok) lastVoice = {kind, at, t: Date.now()};
+        say(reportAnswer(r, d)); }
+  catch { say(VOICE_SAY.OFFLINE); }
+}
+
 /* ---------- start, stop, simulate ---------- */
 async function toggleStart(){
-  if (simTimer || wake !== null) { clearInterval(simTimer); simTimer = null; if (wake?.release) wake.release(); wake = null; if (toggleStart.watch) navigator.geolocation.clearWatch(toggleStart.watch);
+  if (simTimer || wake !== null) { stopListening("CANCELLED"); clearInterval(simTimer); simTimer = null; if (wake?.release) wake.release(); wake = null; if (toggleStart.watch) navigator.geolocation.clearWatch(toggleStart.watch);
     follow = true; $("recenter").hidden = true; if (map) map.easeTo({pitch:0, bearing:0, duration:400}); renderBar(); return; }
   await askToShare();                      // asked once, before the first trip; the answer is kept on this phone
   try { wake = (await navigator.wakeLock?.request("screen")) || true; } catch { wake = true; }
@@ -445,6 +566,7 @@ function prepare(){
   $("sub").textContent = `${pack.from.label || "Start"} to ${pack.to.label || "destination"}`;
   if (!pack.routes[active]) active = pack.best || "A";
   $("notice").textContent = pack.notice || ""; $("notice").hidden = !pack.notice;
+  if ("voice" in pack) voiceOn = !!pack.voice;                  // a route made from here carries no switch: the trip's own answer stands
   $("report-open").hidden = !canReport();
   const apps = [pack.maps_url && `<a href="${esc(pack.maps_url)}" target="_blank" rel="noopener">Google Maps</a>`, pack.waze_url && `<a href="${esc(pack.waze_url)}" target="_blank" rel="noopener">Waze</a>`].filter(Boolean);
   const standalone = matchMedia("(display-mode: standalone)").matches;
