@@ -39,7 +39,7 @@ class Query:
     lng: float
     within_m: float
     group: str
-    source: str                           # osm-index: the index's own area centre; memory: typed in from memory, to be confirmed
+    source: str                           # osm-index: the index's own area centre; memory: typed in from memory, confirmed by a person 2026-12-08
 
 
 def load(path: Path = SHEET) -> list[Query]:

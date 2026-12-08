@@ -25,7 +25,7 @@ def test_the_sheet_has_a_hundred_distinct_queries_inside_the_city_each_with_a_di
     rows = ss.load()
     assert len(rows) == 100 and len({r.query for r in rows}) == 100
     assert all(17.20 <= r.lat <= 17.65 and 78.20 <= r.lng <= 78.75 for r in rows)            # the import's bounding box
-    assert all(200 <= r.within_m <= 3000 for r in rows)                                      # 3000 is the airport: it spans kilometres
+    assert all(200 <= r.within_m <= 2500 for r in rows)                                      # 2500: an 11.6 km expressway; the airport is 1500
     assert {r.source for r in rows} <= {"osm-index", "memory"}
     assert len({r.group for r in rows}) >= 6 and any(not r.query.isascii() for r in rows)      # local-script queries are in it
 

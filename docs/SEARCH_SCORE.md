@@ -1,6 +1,6 @@
 # Place search score
 
-Scored on 2026-12-07 against `tests/data/search_queries.csv` by `scripts/search_score.py`.
+Scored on 2026-12-08 against `tests/data/search_queries.csv` by `scripts/search_score.py`.
 A query counts as found when a suggestion from the city's own place index lies within the sheet's distance of the expected point.
 The outside geocoder the console falls back to is not asked.
 
