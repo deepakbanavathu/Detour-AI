@@ -303,7 +303,7 @@ a phone or an account and are run before a demo or a release.
 | LR-06 | A subscriber's trip end to end: two tokens, the pack, a zone landing on the usual road changes the notice, the alert's three buttons and their targets, ROUTE links, DELETE ends the link | as stated | Auto db `test_trip_page_data_alert_and_route_command` |
 | LR-07 | Page, manifest and icon reachable on the public address; console is not; report and confirm over HTTP; unknown zone not counted; bad kind refused | as stated | Sandbox API run |
 | LR-08 | First screen | the reason, the time, one full-width Start named for the route, other apps as a quiet line | Auto UI `test_card_opens_with_the_reason_and_one_clear_action` |
-| LR-09 | While moving | reason hidden, arrival line shown, "Back to my position" after panning, Stop restores | Auto UI `test_card_while_moving_shows_arrival_and_gives_the_map_the_room` |
+| LR-09 | While moving | reason hidden, arrival line shown, "Back to my position" after panning (also while the map is still loading), Stop restores | Auto UI `test_card_while_moving_shows_arrival_and_gives_the_map_the_room` |
 | LR-10 | Report | sheet with three choices, Escape closes, refused with a reason until there is a position | Auto UI `test_card_report_is_one_tap_and_needs_a_position` |
 | LR-11 | Still blocked | asked once within 250 m of a zone, not far away, not twice | Auto UI `test_card_asks_still_blocked_once_when_passing_a_zone` |
 | LR-12 | On a phone: position with data off, voice, home-screen install, battery over 45 minutes | works | Manual, not yet done |

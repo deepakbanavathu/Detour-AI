@@ -396,6 +396,7 @@ def test_card_while_moving_shows_arrival_and_gives_the_map_the_room(open_page):
     assert p.locator("#map").bounding_box()["height"] > 300, "the map keeps its room when the notice goes"
     eta = p.inner_text("#eta")
     assert eta.startswith("Arrive about ") and " min, " in eta and eta.endswith(" left")
+    p.wait_for_function("map !== undefined")                              # the map exists; its tiles may still be loading
     p.evaluate("map.fire('dragstart')")                                   # the person pans away
     assert p.is_visible("#recenter")
     p.click("#recenter")

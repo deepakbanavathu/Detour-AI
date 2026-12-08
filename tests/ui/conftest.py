@@ -21,6 +21,7 @@ FONT_CSS = "".join(
 
 _INTEGRITY = re.compile(r'\s+integrity="[^"]*"')
 WAZE_EMBED = "https://embed.waze.com/"
+MAP_TILES = "https://tiles.openfreemap.org/"
 
 
 def _route(route):
@@ -36,6 +37,10 @@ def _route(route):
         # Waze's live map is Waze's page, and what it throws (a 400 when it wants a user id) is not ours to test.
         # The tests check the address waze.html gives the frame, so the frame gets an empty page, online or not.
         return route.fulfill(body="<!doctype html><title>Waze stand-in</title>", content_type="text/html")
+    if u.startswith(MAP_TILES):
+        # The live map style and its tiles are drawn in software here, slow enough on a busy machine that one test ran
+        # for minutes. The pages fall back to a plain background, as they already do offline; no test reads the tiles.
+        return route.abort()
     if VENDOR:
         nm = Path(VENDOR)
         if "maplibre-gl.min.js" in u:

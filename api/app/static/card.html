@@ -248,6 +248,8 @@ function paint(){
 async function initMap(){
   if (!window.maplibregl) return;                               // library not cached yet and no network: text guidance still works
   map = new maplibregl.Map({container:"map", style: await style(), center:[pack.from.lng, pack.from.lat], zoom:13, attributionControl:{compact:true}});
+  // GUARD VOICE-HERE: a rider can pan before the tiles have loaded; that must stop following too, so not inside "load"
+  map.on("dragstart", () => { if (started()) { follow = false; $("recenter").hidden = false; } });      // the person is looking around
   map.on("load", () => {
     map.addImage("hatch", hatch());
     map.addSource("zones", {type:"geojson", data:pack.zones}); map.addLayer({id:"zones", type:"fill", source:"zones", paint:{"fill-pattern":"hatch"}});
@@ -258,7 +260,6 @@ async function initMap(){
     const all = Object.values(pack.routes).flatMap(r => r.geometry.coordinates), xs = all.map(c => c[0]), ys = all.map(c => c[1]);
     map.fitBounds([[Math.min(...xs),Math.min(...ys)],[Math.max(...xs),Math.max(...ys)]], {padding:40, duration:0});
     const el = document.createElement("div"); el.innerHTML = '<div class="me"></div>'; me = new maplibregl.Marker({element:el});
-    map.on("dragstart", () => { if (started()) { follow = false; $("recenter").hidden = false; } });      // the person is looking around
     drawHazards();
   });
 }
