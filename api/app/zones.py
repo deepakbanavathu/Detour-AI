@@ -42,6 +42,13 @@ class Zone:
     origin: str = "ADVISORY"
 
 
+def _anchor_radius(a: Anchor) -> int:
+    """How far a zone reaches around a place before the cause's own buffer. CLASS_RADIUS guesses the size of a place
+    drawn as a point; an outline (a lake, a campus, a suburb) already covers the place itself and gets none."""
+    # GUARD STEP-4: outlines of places of interest became LANDMARK rows; 80 m more around a whole lake was never meant
+    return 0 if "POLYGON" in a.geom_wkt.split(";")[-1][:20].upper() else CLASS_RADIUS.get(a.feature_class, 60)
+
+
 def scope_to_mask(scope: list[str] | None) -> int:
     m = 0
     for s in scope or ["ALL"]:
@@ -168,20 +175,20 @@ def resolve_zone(c, ir: dict, ts_published: datetime, source_cred: float, city_i
             bearing, halfwidth, method = _bearing(c, frm.geom_wkt, rejoin), 45.0, "displaced_corridor"
         else:
             spine = frm.geom_wkt
-            geom, geom_utm = _buffer_zone(c, frm.geom_wkt, srid, CLASS_RADIUS.get(frm.feature_class, 60) + BUFFER_M[cause], None)
+            geom, geom_utm = _buffer_zone(c, frm.geom_wkt, srid, _anchor_radius(frm) + BUFFER_M[cause], None)
             method = "from_anchor_fallback"
     elif a_ is not None and b_ is not None:
         corridor = _corridor(c, city_id, _nearest_node(c, a_.geom_wkt), _nearest_node(c, b_.geom_wkt), None)
         src = corridor or a_.geom_wkt
         spine = src
-        geom, geom_utm = _buffer_zone(c, src, srid, BUFFER_M[cause] + (0 if corridor else CLASS_RADIUS.get(a_.feature_class, 60)), None)
+        geom, geom_utm = _buffer_zone(c, src, srid, BUFFER_M[cause] + (0 if corridor else _anchor_radius(a_)), None)
         method = "between_corridor" if corridor else "between_a_fallback"
     else:
         anchor = at or frm or to or (anchors[0] if anchors else None)
         if anchor is None:
             raise Unresolved(ir["anchors"][0]["text"], [])
         spine = anchor.geom_wkt
-        geom, geom_utm = _buffer_zone(c, anchor.geom_wkt, srid, CLASS_RADIUS.get(anchor.feature_class, 60) + BUFFER_M[cause], None)
+        geom, geom_utm = _buffer_zone(c, anchor.geom_wkt, srid, _anchor_radius(anchor) + BUFFER_M[cause], None)
         method = f"single_{anchor.feature_class.lower()}"
 
     tw = ir.get("time_window") or {}

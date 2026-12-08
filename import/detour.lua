@@ -3,7 +3,8 @@
 --         osm.point_feature barriers, signals, traffic calming, crossings
 --         osm.restriction   turn-restriction relations with members
 --         osm.place_point   named nodes that can anchor an advisory: junctions, signals, places, landmarks
---         osm.place_area    named polygons: suburbs, neighbourhoods, landuse blocks, admin boundaries
+--         osm.place_area    named polygons: suburbs, neighbourhoods, landuse blocks, admin boundaries, and the outlines
+--                           of places of interest (POI) and named buildings (BUILDING)
 
 local highway = osm2pgsql.define_way_table('highway', {
     { column = 'tags',  type = 'jsonb' },
@@ -33,7 +34,7 @@ local place_area = osm2pgsql.define_table({
     ids = { type = 'any', id_column = 'osm_id', type_column = 'osm_type' },
     columns = {
         { column = 'name', type = 'text' },
-        { column = 'kind', type = 'text' },               -- PLACE | LANDUSE | BOUNDARY
+        { column = 'kind', type = 'text' },               -- PLACE | LANDUSE | BOUNDARY | POI | BUILDING
         { column = 'tags', type = 'jsonb' },
         { column = 'geom', type = 'multipolygon', projection = 4326 },
     },
@@ -62,6 +63,19 @@ local function area_kind(t)
     if t.place and place_ok[t.place] then return 'PLACE' end
     if t.boundary == 'administrative' and t.admin_level and tonumber(t.admin_level) and tonumber(t.admin_level) >= 8 then return 'BOUNDARY' end
     if t.landuse and (t.landuse == 'residential' or t.landuse == 'commercial' or t.landuse == 'industrial' or t.landuse == 'retail') then return 'LANDUSE' end
+    return nil
+end
+
+-- A named closed shape that is a place of interest (hospital, campus, park, mall, lake, station ...), or only a named
+-- building. Most well-known places are drawn this way, not as a point: without them search cannot find NIMS, the zoo
+-- or Hussain Sagar. Platforms are named too ("Platform 1") and are nobody's destination.
+local function outline_kind(t)
+    if t.railway == 'platform' or t.public_transport == 'platform' then return nil end
+    for _, k in ipairs(landmark_keys) do
+        if k ~= 'building' and t[k] then return 'POI' end
+    end
+    if t.natural == 'water' or t.healthcare then return 'POI' end
+    if t.building then return 'BUILDING' end
     return nil
 end
 
@@ -102,7 +116,7 @@ function osm2pgsql.process_way(object)
         return
     end
     if t.name and object.is_closed then
-        local kind = area_kind(t)
+        local kind = area_kind(t) or outline_kind(t)
         if kind then
             place_area:insert({ name = t.name, kind = kind, tags = t, geom = object:as_multipolygon() })
         end
@@ -116,7 +130,7 @@ function osm2pgsql.process_relation(object)
         return
     end
     if t.name and (t.type == 'multipolygon' or t.type == 'boundary') then
-        local kind = area_kind(t)
+        local kind = area_kind(t) or outline_kind(t)
         if kind then
             place_area:insert({ name = t.name, kind = kind, tags = t, geom = object:as_multipolygon() })
         end

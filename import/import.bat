@@ -37,7 +37,7 @@ docker compose exec -T db bash /migrate.sh || goto :fail
 
 echo == importing the road network (20 to 60 minutes on the full city; this window shows progress)
 rem The fixed name stops a second import from starting while one is running: two at once corrupt each other.
-docker run --rm --name akrid_detourai-import --network akrid_detourai_default -v "%cd%":/work -w /work -e DEBIAN_FRONTEND=noninteractive -e BBOX=%BBOX% -e DATABASE_URL=postgresql://detour:%DB_PASSWORD%@db:5432/akrid_detourai debian:trixie bash -c "apt-get update -qq && apt-get install -y -qq osmium-tool osm2pgsql postgresql-client >/dev/null 2>&1 && bash import/import_osm.sh %PBF:\=/%"
+docker run --rm --name akrid_detourai-import --network akrid_detourai_default -v "%cd%":/work -w /work -e DEBIAN_FRONTEND=noninteractive -e BBOX=%BBOX% -e SKIP_NETWORK=%SKIP_NETWORK% -e DATABASE_URL=postgresql://detour:%DB_PASSWORD%@db:5432/akrid_detourai debian:trixie bash -c "apt-get update -qq && apt-get install -y -qq osmium-tool osm2pgsql postgresql-client >/dev/null 2>&1 && bash import/import_osm.sh %PBF:\=/%"
 if errorlevel 1 (
   echo.
   echo If the message says the name akrid_detourai-import is already in use, an import is still running:

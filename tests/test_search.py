@@ -13,9 +13,10 @@ def test_typed_text_is_literal_inside_the_pattern():
     assert gazetteer.like_escape("a\\b") == "a\\\\b" and gazetteer.like_escape("madhapur") == "madhapur"
 
 
-def test_suggest_sql_ranks_name_start_then_word_start_then_anywhere():
+def test_suggest_sql_ranks_the_whole_name_then_name_start_then_word_start_then_anywhere():
     s = gazetteer._SUGGEST_SQL
-    assert s.index("%(prefix)s THEN 0") < s.index("%(word)s THEN 1") < s.index("%(inside)s THEN 2")
+    # the whole name first: once places differ in importance, "shilparamam" must not lose to a better-known "Shilparamam, Uppal"
+    assert s.index("a.alias = %(q)s::text AND a.weight >= 0.95 THEN 0") < s.index("%(prefix)s THEN 1") < s.index("%(word)s THEN 2") < s.index("%(inside)s THEN 3")
     assert "a.alias LIKE %(inside)s OR a.alias %% %(q)s" in s                 # trigram match still catches misspellings
 
 
@@ -50,11 +51,11 @@ ELSEWHERE = {"gaz_id": 12, "canonical": "Ameerpet", "feature_class": "LANDMARK",
 
 class TypedRows:
     """Stands in for the database connection: hands back the rows the suggestion query would."""
-    def __init__(self, rows):
-        self.rows = rows
+    def __init__(self, rows, prefix="amee%"):
+        self.rows, self.prefix = rows, prefix
 
     def execute(self, sql, args):
-        assert sql is gazetteer._SUGGEST_SQL and args["prefix"] == "amee%"
+        assert sql is gazetteer._SUGGEST_SQL and args["prefix"] == self.prefix
         return self
 
     def fetchall(self):
@@ -73,3 +74,27 @@ def test_merging_two_entries_still_carries_the_geometry_when_the_rows_have_one()
     rows = [dict(AREA, geom_wkt="SRID=4326;POLYGON((0 0,1 0,1 1,0 0))"), dict(POINT, geom_wkt="SRID=4326;POINT(78.448 17.438)")]
     out = gazetteer._collapse(rows)
     assert len(out) == 1 and out[0]["gaz_id"] == 11 and out[0]["geom_wkt"] == "SRID=4326;POINT(78.448 17.438)"
+
+
+# ---------------------------------------------------------------- text typed in another script
+
+def test_text_typed_in_telugu_hindi_or_urdu_is_kept_whole():
+    q = gazetteer.search_text
+    assert q("అమీర్‌పేట") == "అమీర్పేట"            # the invisible joiner goes; vowel signs and the rest stay
+    assert q("अमीरपेट") == "अमीरपेट"
+    assert q("  హైటెక్   City!! ") == "హైటెక్ city"   # mixed scripts: Latin is lowered, punctuation and extra spaces go
+    assert q("امیرپیٹ") == "امیرپیٹ"
+    assert q("🚧") == ""                              # nothing searchable
+
+
+def test_latin_text_is_cleaned_as_the_index_stores_names():
+    for typed in ("  HITEC   City!! ", "Kachiguda X Roads twds Nampally Rd", "amee", "100%_road"):
+        assert gazetteer.search_text(typed) == gazetteer.normalize(typed)    # without punctuation: as normalize() cleans it
+    # normalize() keeps . , ; : ( ) for reading posts; geo.norm_alias drops them from every stored name, so typed text must too
+    assert gazetteer.search_text("Dr. Reddy's Lab (Main), Gate-2;") == "dr reddy s lab main gate-2"
+    assert gazetteer.search_text("Dr. Amb") == "dr amb"
+
+
+def test_a_name_typed_in_telugu_is_looked_up_not_dropped():
+    out = gazetteer.suggest(TypedRows([AREA], prefix="అమీర్పేట%"), "అమీర్‌పేట")
+    assert [r["gaz_id"] for r in out] == [10]

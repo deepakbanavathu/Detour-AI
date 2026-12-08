@@ -43,19 +43,24 @@ def test_the_place_index_builds_whole_in_time_and_skips_an_area_without_geometry
 
         # every class the import tables can supply is there, and the area without a geometry is not
         have = {r["feature_class"]: r["n"] for r in c.execute("SELECT feature_class, count(*) AS n FROM geo.gazetteer GROUP BY 1").fetchall()}
+        # a name counts when it has letters in any script the index stores (geo.norm_alias, migration 023)
         points = {r["kind"]: r["n"] for r in c.execute(
-            "SELECT kind, count(*) AS n FROM osm.place_point WHERE kind IN ('JUNCTION','SIGNAL','LANDMARK') AND geo.norm_name(name) IS NOT NULL GROUP BY 1").fetchall()}
+            "SELECT kind, count(*) AS n FROM osm.place_point WHERE kind IN ('JUNCTION','SIGNAL','LANDMARK') AND geo.norm_alias(name) IS NOT NULL GROUP BY 1").fetchall()}
+        shapes = {r["what"]: r["n"] for r in c.execute(
+            """SELECT CASE WHEN kind IN ('POI', 'BUILDING') THEN 'outline' ELSE 'area' END AS what, count(*) AS n
+               FROM osm.place_area WHERE geom IS NOT NULL AND geo.norm_alias(name) IS NOT NULL GROUP BY 1""").fetchall()}
         assert have.get("ROAD", 0) > 0
-        assert {k: have.get(k, 0) for k in points} == points
-        areas = c.execute("SELECT count(*) AS n FROM osm.place_area WHERE geom IS NOT NULL AND geo.norm_name(name) IS NOT NULL").fetchone()["n"]
-        assert have.get("AREA", 0) >= areas
+        assert {k: have.get(k, 0) for k in points if k != "LANDMARK"} == {k: n for k, n in points.items() if k != "LANDMARK"}
+        # a landmark is a named point, or the outline of a place of interest or of a named building
+        assert have.get("LANDMARK", 0) == points.get("LANDMARK", 0) + shapes.get("outline", 0)
+        assert have.get("AREA", 0) >= shapes.get("area", 0)
         assert c.execute("SELECT count(*) AS n FROM geo.gazetteer WHERE canonical = %s", (NO_GEOMETRY,)).fetchone()["n"] == 0
 
         # search reads the aliases: every feature with a name of three letters or more has at least its own
         assert c.execute("SELECT count(*) AS n FROM geo.gazetteer_alias").fetchone()["n"] >= sum(have.values()) * 0.9
         assert c.execute(
             """SELECT count(*) AS n FROM geo.gazetteer g
-               WHERE length(geo.norm_name(g.canonical)) >= 3 AND NOT EXISTS (SELECT 1 FROM geo.gazetteer_alias a WHERE a.gaz_id = g.gaz_id)""").fetchone()["n"] == 0
+               WHERE length(geo.norm_alias(g.canonical)) >= 3 AND NOT EXISTS (SELECT 1 FROM geo.gazetteer_alias a WHERE a.gaz_id = g.gaz_id)""").fetchone()["n"] == 0
 
         # every stretch of a named road is linked to that road's feature (a name with no Latin letters has no feature)
         links = c.execute(

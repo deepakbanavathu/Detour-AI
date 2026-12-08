@@ -47,3 +47,31 @@ def test_the_route_lookup_needs_the_road_to_fit_and_to_be_part_of_the_network():
     assert "(d.static_mask & %(bit)s) > 0 AND (d.reach_mask & %(bit)s) > 0" in sql
     assert "ORDER BY e.geom <-> ST_SetSRID(ST_MakePoint(%(lng)s, %(lat)s), 4326)" in sql       # still ordered by the point itself
 
+
+
+# ---------------------------------------------------------------- the place index: outlines, other scripts, importance
+
+LUA = (ROOT / "import" / "detour.lua").read_text(encoding="utf-8")
+IMPORT_SH = (ROOT / "import" / "import_osm.sh").read_text(encoding="utf-8")
+GAZETTEER = (ROOT / "import" / "build_gazetteer.sql").read_text(encoding="utf-8")
+SEARCH_TEXT = (ROOT / "db" / "migrations" / "023_search_text.sql")
+
+
+def test_the_import_keeps_named_outlines_of_places_of_interest_and_named_buildings():
+    assert "'POI'" in LUA and "'BUILDING'" in LUA
+    assert "wr/amenity" in IMPORT_SH and "wr/building" in IMPORT_SH and "wr/name" in IMPORT_SH      # outlines, then only the named ones
+    assert "osmium merge" in IMPORT_SH
+
+
+def test_places_can_be_reloaded_without_rebuilding_the_road_network():
+    assert "SKIP_NETWORK" in IMPORT_SH
+    skip = IMPORT_SH.index("SKIP_NETWORK")
+    assert skip < IMPORT_SH.index("build_network.sql") < IMPORT_SH.index("build_gazetteer.sql")
+
+
+def test_search_text_and_importance_are_rules_the_index_build_calls_not_copies():
+    migration = SEARCH_TEXT.read_text(encoding="utf-8")
+    for name in ("geo.norm_alias", "geo.place_importance"):
+        assert re.search(rf"CREATE OR REPLACE FUNCTION {re.escape(name)}\(", migration), name
+        assert name + "(" in code(GAZETTEER), name
+    assert "geo.norm_name(g.canonical) = geo.norm_name(h.tags->>'name')" in code(GAZETTEER)          # road links still go by the Latin form

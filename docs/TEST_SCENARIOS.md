@@ -6,11 +6,11 @@ a phone or an account and are run before a demo or a release.
 
 | Suite | Command | Needs | Count |
 | --- | --- | --- | --- |
-| Unit | `make test` | Python only | 237 |
-| SQL parse | `make test-sql` | Python only | 388 statements |
+| Unit | `make test` | Python only | 247 |
+| SQL parse | `make test-sql` | Python only | 391 statements |
 | Browser (preview data) | `make test-ui` | Playwright + Chromium | 42 |
 | Live end to end | `make test-live` | running stack with Hyderabad imported | 22 |
-| Database | `pytest -m db tests/integration` with `DETOUR_DB` set | a database with a network imported | 36 |
+| Database | `pytest -m db tests/integration` with `DETOUR_DB` set | a database with a network imported | 41 |
 
 ## 1. Advisory parsing (text to IR)
 
@@ -48,12 +48,14 @@ a phone or an account and are run before a demo or a release.
 | PL-01 | Resolve a well-known area by name | candidate list contains it | Auto live `test_places_resolve_known_area` |
 | PL-02 | Ambiguous name ("Road No 1") | not resolved; candidates returned; lands in review | Manual on the console |
 | PL-03 | Alias added from the review queue | sentence re-runs and commits a zone | Manual: `POST /v1/review/{id}` with `alias` |
+| PL-04 | An advisory names a well-known place that small places share a name with (Charminar, Hussain Sagar, Abids) | the well-known place is chosen: importance from the map (migration 023) weighs in. Measured on the answer sheet on 2026-12-08: 6 names that went to review now resolve to the right place, none to a wrong one; across 2,546 other names no choice moved more than 300 m | Measured once, not automated |
 | ZN-01 | Dry-run advisory | geometry returned, nothing stored | Auto live `test_advisory_dry_run_changes_nothing` |
 | ZN-02 | Hard zone on a route's own edges | route changes, avoids the edges, is not faster; clearing restores it | Auto live `test_zone_lifecycle_closes_a_road_and_refuting_reopens_it` |
 | ZN-03 | Directional zone (bearing set) | only edges heading that way are penalised | Manual: commit a diversion, route both directions on the console |
 | ZN-04 | Two sources, same stretch | merged into one zone, corroborations 2, candidate becomes active | Manual: paste the same advisory from two handles |
 | ZN-05 | Lifted advisory near an active zone | zone refuted, edges reopened | Manual: paste "traffic restored at X" |
 | ZN-06 | Expiry pass | DECAYING in the last 30 min, EXPIRED after `valid_to`, edges re-projected | Manual: `POST /v1/admin/zones/expire` after shortening `valid_to` |
+| ZN-07 | An advisory at a place drawn as an outline (a lake, a campus) and at one drawn as a point | the outline's zone is the outline plus the cause's buffer; a point gets the size guessed for its kind (80 m for a landmark) on top | Auto `test_zones.py::test_an_outline_is_not_widened_by_the_size_guessed_for_a_point` |
 | PZ-B1 | The place index build on a full city, with an area that arrived without a geometry | finishes inside 120 s; every class present; every feature has an alias; every stretch of a named road is linked; the geometry-less area is left out; the database is unchanged afterwards | Auto db `test_gazetteer_build_db.py::test_the_place_index_builds_whole_in_time_and_skips_an_area_without_geometry` |
 | PZ-B2 | The build is interrupted or fails half-way | the previous index stays in place (the import and `make gazetteer` run it as one transaction) | Manual: stop `make gazetteer` mid-run, then count `geo.gazetteer_alias` |
 
@@ -276,9 +278,18 @@ a phone or an account and are run before a demo or a release.
 | SR-B2 | The same merge on the rows whole-name lookup reads | the merged entry carries the more specific entry's geometry | Auto `test_search.py::test_merging_two_entries_still_carries_the_geometry_when_the_rows_have_one` |
 | SR-S1 | The answer sheet (`tests/data/search_queries.csv`) | 100 distinct queries inside the city, each with an expected point and a distance; a repeated query, a point off the map or a zero distance is refused | Auto `test_search_score.py::test_the_sheet_has_a_hundred_distinct_queries_inside_the_city_each_with_a_distance`, `::test_a_sheet_with_a_repeated_query_or_a_point_off_the_map_is_refused` |
 | SR-S2 | Scoring one query: the right place first, later, ninth, or absent; a road named after a mall 400 m from it | position 1, its position, not found (a person is shown eight), not found; counted as found inside the sheet's distance | Auto `test_search_score.py::test_the_position_of_the_right_place_is_the_first_suggestion_near_enough`, `::test_the_tally_counts_first_first_three_and_first_eight_per_group_and_overall` |
-| SR-S3 | Search on Hyderabad against the recorded floor (77 first, 86 in three, 87 in eight of 100 on 2026-12-07) | at least as many found, per kind of query; a change that finds fewer is named | Auto db `test_search_score_db.py::test_search_finds_at_least_what_it_found_when_the_floor_was_recorded`; Auto `test_search_score.py::test_falling_below_the_recorded_floor_is_named_and_matching_or_beating_it_is_not` |
+| SR-S3 | Search on Hyderabad against the recorded floor (93 first, 98 in three, 98 in eight of 100 on 2026-12-07; it was 77, 86, 87 before outlines, other scripts and importance) | at least as many found, per kind of query; a change that finds fewer is named | Auto db `test_search_score_db.py::test_search_finds_at_least_what_it_found_when_the_floor_was_recorded`; Auto `test_search_score.py::test_falling_below_the_recorded_floor_is_named_and_matching_or_beating_it_is_not` |
 | SR-S4 | A place index for another city, or an empty one | the score test is skipped, not failed | Auto db (skip path in the same test) |
 | SR-S5 | The 42 expected points typed from memory | a person who knows the city confirms or corrects them in the sheet, then the floor is recorded again | Manual: read `source = memory` rows; `python scripts/search_score.py --write-baseline` |
+| SR-P1 | A hospital, campus, park, mall or lake drawn as an outline; a named building | in the index as a landmark and found by its name; at least 95% of loaded outlines are in the index | Auto db `test_search_db.py::test_a_named_place_drawn_as_an_outline_is_in_the_index_and_can_be_found`; `test_gazetteer_build_db.py` (landmarks = named points + outlines) |
+| SR-P2 | A name typed in Telugu, with or without the invisible joiner; Hindi; Urdu; mixed with Latin; an emoji | kept whole and looked up; Latin text is cleaned exactly as before; an emoji leaves nothing | Auto `test_search.py::test_text_typed_in_telugu_hindi_or_urdu_is_kept_whole`, `::test_latin_text_is_cleaned_exactly_as_before`, `::test_a_name_typed_in_telugu_is_looked_up_not_dropped` |
+| SR-P3 | A place the map names in Telugu: a landmark, and a suburb whose point gave way to its outline | found by that name, at the place (a suburb within 6 km of its point) | Auto db `test_search_db.py::test_a_name_in_another_script_finds_its_place` |
+| SR-P4 | A map entry whose Telugu tag holds corrupted text (3 of 965 on Hyderabad); a place with no name in that script (Ameerpet in Hindi) | not stored; not found. Typed Hindi or Telugu is not turned into Latin letters | Manual: `docs/SEARCH_SCORE.md`, the two Hindi rows |
+| SR-P5 | Two places starting with the same letters, one a suburb with a Wikidata entry, one a neighbourhood ("banj") | the suburb first; every suburb outweighs every neighbourhood without a Wikidata entry | Auto db `test_search_db.py::test_a_well_known_place_comes_before_a_smaller_namesake` |
+| SR-P6 | A name typed in full when a better-known place has a longer name starting with it ("shilparamam"); a road whose shortened form equals what was typed ("hi tech city") | the place of exactly that name first; the road's shortened form does not count as the whole name | Auto `test_search.py::test_suggest_sql_ranks_the_whole_name_then_name_start_then_word_start_then_anywhere`; Auto db the score test (other spelling, building) |
+| SR-P7 | Reloading places with `SKIP_NETWORK=1` on the map file the network was built from | `osm.highway`, `net.edge`, `net.edge_dim` and the road links are identical before and after; the index is rebuilt | Auto `test_network_build_sql.py::test_places_can_be_reloaded_without_rebuilding_the_road_network`; Manual: fingerprint the four before and after |
+| SR-P8 | Reloading places with a NEWER map file and `SKIP_NETWORK=1` | not supported: roads may have changed; run the full import | Manual: README, "Reloading places only" |
+| SR-P9 | A name typed with the punctuation the map writes ("Dr. Amb", "Jr. NT"); 500 names on Hyderabad start this way | found: typed text is cleaned exactly as stored names are (`geo.norm_alias`) | Auto `test_search.py::test_latin_text_is_cleaned_as_the_index_stores_names`; Auto db `test_search_db.py::test_typed_text_is_cleaned_as_the_index_cleans_names`, `test_a_name_typed_with_the_full_stop_the_map_writes_is_found` |
 
 ## 16. The live route page for subscribers (v0.14)
 

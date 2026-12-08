@@ -81,6 +81,8 @@ SELECT g.gaz_id, g.canonical, g.feature_class, ST_AsEWKT(g.geom) AS geom_wkt,
      -- no reference point: neutral 0.5. (LEAST ignores NULLs, so COALESCE around it would score 0, not 0.5.)
      + 0.25 * CASE WHEN %(near)s::text IS NULL THEN 0.5
                    ELSE 1 - LEAST(ST_Distance(g.geom::geography, ST_GeomFromEWKT(%(near)s::text)::geography), 15000) / 15000 END
+     -- popularity is the map's importance since migration 023 (0 to about 7): a well-known place leads a small one of the
+     -- same name. Measured on the answer sheet: 6 names that went to review now resolve to the right place, none to a wrong one.
      + 0.10 * LEAST(g.popularity / 8, 1)
      + 0.10 * (g.beat_zone IS NOT DISTINCT FROM %(beat)s::text AND %(beat)s::text IS NOT NULL)::int AS score
 FROM geo.gazetteer_alias a JOIN geo.gazetteer g USING (gaz_id)
@@ -137,7 +139,10 @@ def candidates(c, text: str, city_id: int = CITY_ID, limit: int = 5) -> list[dic
 _SUGGEST_SQL = """
 SELECT g.gaz_id, g.canonical, g.feature_class,
        ST_Y(ST_Centroid(g.geom)) AS clat, ST_X(ST_Centroid(g.geom)) AS clng,
-       min(CASE WHEN a.alias LIKE %(prefix)s THEN 0 WHEN a.alias LIKE %(word)s THEN 1 WHEN a.alias LIKE %(inside)s THEN 2 ELSE 3 END) AS rank,
+       -- the whole name first, when it is the place's own name or its name in another script (weight 0.95 and up):
+       -- a shortened form the index makes, such as a road's name without "main road", does not count as the whole name
+       min(CASE WHEN a.alias = %(q)s::text AND a.weight >= 0.95 THEN 0 WHEN a.alias LIKE %(prefix)s THEN 1 WHEN a.alias LIKE %(word)s THEN 2
+                WHEN a.alias LIKE %(inside)s THEN 3 ELSE 4 END) AS rank,
        max(similarity(a.alias, %(q)s::text)) AS score
 FROM geo.gazetteer_alias a JOIN geo.gazetteer g USING (gaz_id)
 WHERE g.city_id = %(city)s::smallint AND (a.alias LIKE %(inside)s OR a.alias %% %(q)s::text)
@@ -154,10 +159,33 @@ def like_escape(q: str) -> str:
     return q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
+_JOINERS = str.maketrans("", "", "‌‍")
+_NOT_SEARCH = re.compile(r"[^a-z0-9/\- ؀-ۿݐ-ݿऀ-෿]+")
+
+
+def search_text(text: str, city_id: int = CITY_ID) -> str:
+    """What was typed, as the place index stores names (geo.norm_alias, migration 023).
+
+    Latin text is cleaned as normalize() cleans it, then loses the . , ; : ( ) that normalize() keeps for reading posts and
+    that no stored name has ("Dr. Amb" must find "Dr. Ambedkar Road"). Text in Telugu, Hindi, Urdu or a neighbouring script
+    keeps its letters and vowel signs and loses only the invisible joiners, which people type or leave out for the same word."""
+    if text.isascii():
+        # GUARD SEARCH-BETTER: names are matched by their start; one full stop kept here hid 500 names such as "Dr. ..."
+        return _WS.sub(" ", _NOT_SEARCH.sub(" ", normalize(text, city_id))).strip()
+    if not _abbrev:
+        _load_abbrev()
+    # GUARD SEARCH-BETTER: normalize() deletes every non-Latin letter; a name typed in Telugu must reach the index whole
+    t = _NOT_SEARCH.sub(" ", unicodedata.normalize("NFC", text).translate(_JOINERS).lower())
+    for cid in (0, city_id):
+        for pat, long in _abbrev.get(cid, []):
+            t = pat.sub(long, t)
+    return _WS.sub(" ", t).strip()
+
+
 def suggest(c, text: str, city_id: int = CITY_ID, limit: int = 8) -> list[dict]:
     """Places for a half-typed name. resolve() wants a whole name (trigram similarity of 0.45 or more), which a few
     typed letters never reach; this matches the start of a name first, then the start of any word, then anywhere."""
-    q = normalize(text, city_id)
+    q = search_text(text, city_id)
     if len(q) < 2:
         return []
     e = like_escape(q)

@@ -2,33 +2,33 @@
  "found": {
   "all": {
    "n": 100,
-   "top1": 77,
-   "top3": 86,
-   "top8": 87
+   "top1": 93,
+   "top3": 98,
+   "top8": 98
   },
   "building": {
    "n": 15,
-   "top1": 11,
-   "top3": 12,
-   "top8": 12
+   "top1": 13,
+   "top3": 15,
+   "top8": 15
   },
   "first letters": {
    "n": 15,
-   "top1": 10,
+   "top1": 15,
    "top3": 15,
    "top8": 15
   },
   "landmark": {
    "n": 10,
-   "top1": 5,
-   "top3": 6,
-   "top8": 7
+   "top1": 9,
+   "top3": 10,
+   "top8": 10
   },
   "local script": {
    "n": 5,
-   "top1": 0,
-   "top3": 0,
-   "top8": 0
+   "top1": 3,
+   "top3": 3,
+   "top8": 3
   },
   "other spelling": {
    "n": 15,
@@ -38,13 +38,13 @@
   },
   "short form": {
    "n": 10,
-   "top1": 8,
-   "top3": 8,
-   "top8": 8
+   "top1": 9,
+   "top3": 10,
+   "top8": 10
   },
   "whole name": {
    "n": 30,
-   "top1": 29,
+   "top1": 30,
    "top3": 30,
    "top8": 30
   }

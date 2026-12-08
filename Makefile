@@ -3,7 +3,7 @@ SHELL := /bin/bash
 DB_URL ?= postgresql://detour:$${DB_PASSWORD:-detour}@127.0.0.1:5432/akrid_detourai
 PBF ?= data/southern-zone-latest.osm.pbf
 
-.PHONY: up down logs migrate import gazetteer turns smoke psql test test-sql test-ui test-live test-all
+.PHONY: up down logs migrate import places gazetteer turns smoke psql test test-sql test-ui test-live test-all
 
 up:            ## build and start db, redpanda, api
 	docker compose up -d --build
@@ -19,6 +19,9 @@ migrate:       ## apply db/migrations/*.sql once each
 
 import:        ## PBF=data/x.osm.pbf  (needs osmium + osm2pgsql on the host, or run inside a tools container)
 	DATABASE_URL="$(DB_URL)" ./import/import_osm.sh "$(PBF)"
+
+places:        ## PBF=data/x.osm.pbf  reload the places and rebuild the place index; the road network is left as it is
+	SKIP_NETWORK=1 DATABASE_URL="$(DB_URL)" ./import/import_osm.sh "$(PBF)"
 
 gazetteer:     ## rebuild geo.gazetteer from the loaded osm.* tables (import does this already)
 	psql "$(DB_URL)" -v ON_ERROR_STOP=1 --single-transaction -f import/build_gazetteer.sql

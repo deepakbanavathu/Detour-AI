@@ -63,6 +63,7 @@ docs/                  guides and the test scenario list
 - Parameters are passed to the driver, never formatted into the string. The one exception is the edge-cost SQL in `routing.py`, which interpolates numbers from the profile table only.
 - A rule that the import and a migration both need lives in a function created by a migration, and both call it.
 - `LEAST` and `GREATEST` ignore NULL. Never cap a nullable value with them; use `CASE`.
+- Text stored for searching goes through `geo.norm_alias` (it keeps Telugu, Hindi, Urdu and neighbouring scripts); typed text goes through `gazetteer.search_text`, its Python twin. `geo.norm_name` is Latin-only and decides road links: do not use one where the other is meant.
 - A nearest-neighbour `ORDER BY geom <-> point` takes the point from the parameters, not from a joined row, or the spatial index is not used.
 - Migrations are additive and can be run on a database that already holds data. A destructive statement needs its own sign-off.
 - Check: `python scripts/check_sql.py` parses every SQL file and every statement embedded in the modules it lists. A new module with SQL is added to that list.

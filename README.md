@@ -11,7 +11,7 @@ an API/SDK. Design, plan and legal review live in the project doc; this repo is 
 | --- | --- | --- |
 | Full schema (net, geo, ingest, flow, hydro, telemetry, client), TimescaleDB hypertables | `db/migrations` | done |
 | Hyderabad OSM → dimensional network: split at junctions/barriers, width/clearance inference, per-profile exclusion mask, H3 index, unknown gates at barrier nodes | `import/build_network.sql` | done |
-| Gazetteer: roads merged by name, junctions, signals, underpasses, flyovers, areas, landmarks, aliases; edges linked to their road feature | `import/build_gazetteer.sql` | done |
+| Gazetteer: roads merged by name, junctions, signals, underpasses, flyovers, areas, landmarks (points, and the outlines of places of interest and named buildings), aliases including Telugu, Hindi and Urdu names, importance from the map; edges linked to their road feature | `import/build_gazetteer.sql` | done |
 | Routing API: Module 2 weighting as pgRouting edge costs over the live overlay; snapping to the nearest allowed road; bidirectional Dijkstra; widening search window; per-profile compare | `api/app/routing.py` | done (turn restrictions wait for GraphHopper) |
 | Google Maps handoff: waypoint selection, two-wheeler mode, URL contract | `api/app/maps.py` | done |
 | Advisory → IR: text normalization with abbreviation expansion, regex template extraction, optional constrained-JSON LLM path | `api/app/gazetteer.py`, `api/app/ir.py` | done |
@@ -42,6 +42,12 @@ open http://127.0.0.1:8080/console                     # the map
 ```
 
 API docs: http://127.0.0.1:8080/docs. Change the city window with `BBOX=min_lon,min_lat,max_lon,max_lat`.
+
+**Reloading places only.** `make places PBF=data/southern-zone-latest.osm.pbf` (or `SKIP_NETWORK=1` with
+`import_osm.sh` or `import.bat`) reloads the map tables and rebuilds the place index, and leaves the road network as
+it is: edge ids, widths and stored route packs do not change. Use it after a change to which places are kept or how
+they are named, with the same map file the network was built from. It takes a few minutes, against 15 to 25 for a
+full import. With a newer map file run the full import, because the roads may have changed.
 
 ## The console
 
@@ -246,7 +252,7 @@ in `verify/criteria.json`; the full guide, including what to collect and how to 
 
 | Command | What it runs |
 | --- | --- |
-| `make test` | 237 unit tests: advisory parser, normalization, Maps and Waze handoff, brief, packs, routing SQL, feed parsers, onboarding and report conversation, channel adapters, CIFS feed, trust and votes |
+| `make test` | 247 unit tests: advisory parser, normalization, Maps and Waze handoff, brief, packs, routing SQL, feed parsers, onboarding and report conversation, channel adapters, CIFS feed, trust and votes |
 | `make test-sql` | every SQL file and embedded statement through PostgreSQL's parser |
 | `make test-ui` | 42 browser tests of the console (routes, advisories, review, roads, feeds), brief and route card on preview data |
 | `make test-live` | 22 end-to-end tests against the running stack (skipped when it is down) |

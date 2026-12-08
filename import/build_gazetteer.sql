@@ -58,44 +58,82 @@ FROM named WHERE nm IS NOT NULL AND fc IS NOT NULL GROUP BY nm, fc;
 INSERT INTO geo.gazetteer (city_id, canonical, feature_class, geom, h3_r8, osm_type, osm_id, popularity)
 SELECT 1, name,
        CASE kind WHEN 'JUNCTION' THEN 'JUNCTION' WHEN 'SIGNAL' THEN 'SIGNAL' ELSE 'LANDMARK' END,
-       geom, h3_lat_lng_to_cell(geom, 8), 'n', node_id, 0
-FROM osm.place_point WHERE kind IN ('JUNCTION','SIGNAL','LANDMARK') AND geo.norm_name(name) IS NOT NULL;
+       geom, h3_lat_lng_to_cell(geom, 8), 'n', node_id, geo.place_importance(kind, tags)
+FROM osm.place_point WHERE kind IN ('JUNCTION','SIGNAL','LANDMARK') AND geo.norm_alias(name) IS NOT NULL;
 
--- 4. AREA: polygons first, then place points that have no polygon of the same name -------------------
+-- 4. Polygons. Suburbs, boundaries and land-use blocks are AREAs. The outline of a place of interest (POI: a hospital,
+--    a campus, a park, a mall, a lake) or of a named building is a LANDMARK: most well-known places are drawn this way.
+--    Then the place points that have no polygon of the same name. Importance comes from the map (migration 023).
 INSERT INTO geo.gazetteer (city_id, canonical, feature_class, geom, h3_r8, osm_type, osm_id, popularity)
-SELECT 1, name, 'AREA', ST_Multi(geom), h3_lat_lng_to_cell(ST_Centroid(geom), 8), osm_type::char(1), osm_id,
-       CASE kind WHEN 'PLACE' THEN 1.0 WHEN 'BOUNDARY' THEN 0.8 ELSE 0.5 END
+SELECT 1, name, CASE WHEN kind IN ('POI', 'BUILDING') THEN 'LANDMARK' ELSE 'AREA' END,
+       ST_Multi(geom), h3_lat_lng_to_cell(ST_Centroid(geom), 8), osm_type::char(1), osm_id,
+       geo.place_importance(kind, tags)
 FROM osm.place_area
 -- GUARD GAZ-BUILD: an area osm2pgsql could not assemble arrives with no geometry; one such row stopped the whole build
-WHERE geo.norm_name(name) IS NOT NULL AND geom IS NOT NULL;
+WHERE geo.norm_alias(name) IS NOT NULL AND geom IS NOT NULL;
 
 INSERT INTO geo.gazetteer (city_id, canonical, feature_class, geom, h3_r8, osm_type, osm_id, popularity)
-SELECT 1, p.name, 'AREA', p.geom, h3_lat_lng_to_cell(p.geom, 8), 'n', p.node_id, 1.0
+SELECT 1, p.name, 'AREA', p.geom, h3_lat_lng_to_cell(p.geom, 8), 'n', p.node_id, geo.place_importance(p.kind, p.tags)
 FROM osm.place_point p
-WHERE p.kind = 'PLACE' AND geo.norm_name(p.name) IS NOT NULL
+WHERE p.kind = 'PLACE' AND geo.norm_alias(p.name) IS NOT NULL
   AND NOT EXISTS (SELECT 1 FROM geo.gazetteer g WHERE g.feature_class = 'AREA' AND geo.norm_name(g.canonical) = geo.norm_name(p.name));
 
 -- the planner must know the index was just refilled: with the statistics of the emptied table the alias joins take 30 times longer
 ANALYZE geo.gazetteer;
 
--- 5. Aliases: canonical name, alt/old names, and the no-suffix form (local-script names are not loaded yet) ---------
+-- 5. Aliases: the name itself, the no-suffix form, alt and old names, and the other names the map carries: Telugu,
+--    Hindi, Urdu, Kannada and English names, short, official and local names. Search text is geo.norm_alias
+--    (migration 023), which keeps those scripts; a tag holding several names separated by ';' gives one alias each. ---
 -- GUARD GAZ-BUILD: each source is joined once; a scan of osm.highway per gazetteer row took over five minutes
 INSERT INTO geo.gazetteer_alias (alias, gaz_id, weight)
 SELECT DISTINCT ON (a.alias, a.gaz_id) a.alias, a.gaz_id, a.weight
 FROM (
-  SELECT geo.norm_name(g.canonical) AS alias, g.gaz_id, 1.0::real AS weight FROM geo.gazetteer g
+  SELECT geo.norm_alias(g.canonical) AS alias, g.gaz_id, 1.0::real AS weight FROM geo.gazetteer g
   UNION ALL
-  SELECT geo.norm_name(regexp_replace(g.canonical, '\s+(road|junction|flyover|underpass|circle|cross roads|x roads|signal|main road)$', '', 'i')), g.gaz_id, 0.9
+  SELECT geo.norm_alias(regexp_replace(g.canonical, '\s+(road|junction|flyover|underpass|circle|cross roads|x roads|signal|main road)$', '', 'i')), g.gaz_id, 0.9
   FROM geo.gazetteer g
   UNION ALL
-  SELECT geo.norm_name(h.tags->>'alt_name'), g.gaz_id, 0.8
+  SELECT geo.norm_alias(h.tags->>'alt_name'), g.gaz_id, 0.8
   FROM osm.highway h JOIN geo.gazetteer g ON g.osm_type = 'w' AND g.canonical = h.tags->>'name' WHERE h.tags ? 'alt_name'
   UNION ALL
-  SELECT geo.norm_name(h.tags->>'old_name'), g.gaz_id, 0.7
+  SELECT geo.norm_alias(h.tags->>'old_name'), g.gaz_id, 0.7
   FROM osm.highway h JOIN geo.gazetteer g ON g.osm_type = 'w' AND g.canonical = h.tags->>'name' WHERE h.tags ? 'old_name'
   UNION ALL
-  SELECT geo.norm_name(p.tags->>'alt_name'), g.gaz_id, 0.8
+  SELECT geo.norm_alias(p.tags->>'alt_name'), g.gaz_id, 0.8
   FROM osm.place_point p JOIN geo.gazetteer g ON g.osm_type = 'n' AND g.osm_id = p.node_id WHERE p.tags ? 'alt_name'
+  UNION ALL
+  -- a road's names in other scripts (the import keeps these three per way)
+  SELECT geo.norm_alias(h.tags->>k.key), g.gaz_id, 0.95
+  FROM osm.highway h JOIN geo.gazetteer g ON g.osm_type = 'w' AND g.canonical = h.tags->>'name'
+  CROSS JOIN (VALUES ('name:te'), ('name:hi'), ('name:kn')) AS k(key)
+  WHERE h.tags ? k.key
+  UNION ALL
+  -- a point's other names
+  SELECT geo.norm_alias(v.name), g.gaz_id, k.w
+  FROM osm.place_point p JOIN geo.gazetteer g ON g.osm_type = 'n' AND g.osm_id = p.node_id
+  CROSS JOIN (VALUES ('name:te', 0.95::real), ('name:hi', 0.95), ('name:ur', 0.95), ('name:kn', 0.95), ('name:en', 0.9),
+                     ('short_name', 0.9), ('official_name', 0.8), ('loc_name', 0.8), ('old_name', 0.7)) AS k(key, w)
+  CROSS JOIN LATERAL regexp_split_to_table(p.tags->>k.key, '\s*;\s*') AS v(name)
+  WHERE p.tags ? k.key
+  UNION ALL
+  -- an area's or an outline's other names (osm_type is W or R here; roads above are lower-case w)
+  SELECT geo.norm_alias(v.name), g.gaz_id, k.w
+  FROM osm.place_area p JOIN geo.gazetteer g ON g.osm_type = p.osm_type::char(1) AND g.osm_id = p.osm_id
+  CROSS JOIN (VALUES ('name:te', 0.95::real), ('name:hi', 0.95), ('name:ur', 0.95), ('name:kn', 0.95), ('name:en', 0.9),
+                     ('short_name', 0.9), ('alt_name', 0.8), ('official_name', 0.8), ('loc_name', 0.8), ('old_name', 0.7)) AS k(key, w)
+  CROSS JOIN LATERAL regexp_split_to_table(p.tags->>k.key, '\s*;\s*') AS v(name)
+  WHERE p.tags ? k.key
+  UNION ALL
+  -- a place point that gave way to a polygon of the same name (step 4) has no row of its own: its other names go to
+  -- that area, when the area is the one around it (0.02 degrees is about 2 km; two suburbs can share a name)
+  SELECT geo.norm_alias(v.name), g.gaz_id, k.w
+  FROM osm.place_point p
+  JOIN geo.gazetteer g ON g.feature_class = 'AREA' AND g.osm_type <> 'n' AND geo.norm_name(g.canonical) = geo.norm_name(p.name)
+                      AND ST_DWithin(g.geom, p.geom, 0.02)
+  CROSS JOIN (VALUES ('name:te', 0.95::real), ('name:hi', 0.95), ('name:ur', 0.95), ('name:kn', 0.95), ('name:en', 0.9),
+                     ('short_name', 0.9), ('alt_name', 0.8), ('official_name', 0.8), ('loc_name', 0.8), ('old_name', 0.7)) AS k(key, w)
+  CROSS JOIN LATERAL regexp_split_to_table(p.tags->>k.key, '\s*;\s*') AS v(name)
+  WHERE p.kind = 'PLACE' AND p.tags ? k.key
 ) a
 WHERE a.alias IS NOT NULL AND length(a.alias) >= 3
 ORDER BY a.alias, a.gaz_id, a.weight DESC
