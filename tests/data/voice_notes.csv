@@ -1,0 +1,49 @@
+id,language,say,kind,place,lat,lng,within_m,group
+en01,en,Water logging near Charminar.,WATER,Charminar,17.36160,78.47470,800,what and where
+en02,en,There is water on the road at Inorbit Mall.,WATER,Inorbit Mall,17.43450,78.38660,700,what and where
+en03,en,Flooding near GVK One.,WATER,GVK One,17.41960,78.44800,700,what and where
+en04,en,Road closed at Biodiversity junction.,CLOSED,Biodiversity,17.42790,78.37550,800,what and where
+en05,en,The road is blocked near Secunderabad railway station.,CLOSED,Secunderabad Railway Station,17.43370,78.50160,700,what and where
+en06,en,There is a barricade on Tank Bund.,CLOSED,Tank Bund,17.41724,78.48117,800,what and where
+en07,en,Accident near Cyber Towers.,ACCIDENT,Cyber Towers,17.45040,78.38100,700,what and where
+en08,en,There is an accident at Paradise signal.,ACCIDENT,Paradise,17.44180,78.48700,800,what and where
+en09,en,There was a crash near KBR Park.,ACCIDENT,KBR Park,17.42100,78.41800,800,what and where
+en10,en,Water on the road here.,WATER,,,,,what only
+en11,en,Accident here.,ACCIDENT,,,,,what only
+en12,en,No water at Charminar now.,NONE,,,,,not there
+en13,en,Tank Bund is not closed now.,NONE,,,,,not there
+en14,en,Water logging in Madhapur.,WATER,Madhapur,17.44089,78.39163,2000,area
+en15,en,Heavy traffic near Durgam Cheruvu.,NONE,,,,,nothing to report
+te01,te,చార్మినార్ దగ్గర నీళ్లు నిలిచాయి.,WATER,Charminar,17.36160,78.47470,800,what and where
+te02,te,ఇనార్బిట్ మాల్ దగ్గర రోడ్డు మీద నీళ్లు ఉన్నాయి.,WATER,Inorbit Mall,17.43450,78.38660,700,what and where
+te03,te,కేబీఆర్ పార్క్ దగ్గర వరద వచ్చింది.,WATER,KBR Park,17.42100,78.41800,800,what and where
+te04,te,బయోడైవర్సిటీ జంక్షన్ దగ్గర రోడ్డు మూసేశారు.,CLOSED,Biodiversity,17.42790,78.37550,800,what and where
+te05,te,సికింద్రాబాద్ రైల్వే స్టేషన్ దగ్గర రోడ్ బ్లాక్ అయింది.,CLOSED,Secunderabad Railway Station,17.43370,78.50160,700,what and where
+te06,te,ట్యాంక్ బండ్ మీద రోడ్డు బంద్ చేశారు.,CLOSED,Tank Bund,17.41724,78.48117,800,what and where
+te07,te,సైబర్ టవర్స్ దగ్గర యాక్సిడెంట్ అయింది.,ACCIDENT,Cyber Towers,17.45040,78.38100,700,what and where
+te08,te,ఎంజీబీఎస్ దగ్గర ప్రమాదం జరిగింది.,ACCIDENT,MGBS,17.37800,78.48300,700,what and where
+te09,te,జేఎన్టీయూ దగ్గర యాక్సిడెంట్ అయింది.,ACCIDENT,JNTU,17.49330,78.39140,800,what and where
+te10,te,ఇక్కడ నీళ్లు ఉన్నాయి.,WATER,,,,,what only
+te11,te,ఇక్కడ యాక్సిడెంట్ అయింది.,ACCIDENT,,,,,what only
+te12,te,చార్మినార్ దగ్గర నీళ్లు లేవు.,NONE,,,,,not there
+te13,te,గోల్కొండ కోట దగ్గర నీళ్లు ఇప్పుడు లేవు.,NONE,,,,,not there
+te14,te,మాదాపూర్ లో నీళ్లు ఉన్నాయి.,WATER,Madhapur,17.44089,78.39163,2000,area
+te15,te,దుర్గం చెరువు దగ్గర చాలా ట్రాఫిక్ ఉంది.,NONE,,,,,nothing to report
+hi01,hi,चारमीनार के पास पानी भरा है।,WATER,Charminar,17.36160,78.47470,800,what and where
+hi02,hi,आइकिया के सामने सड़क पर पानी है।,WATER,IKEA,17.43830,78.37370,700,what and where
+hi03,hi,हुसैन सागर के पास जलभराव है।,WATER,Hussain Sagar,17.42390,78.47380,800,what and where
+hi04,hi,पैराडाइज़ सिग्नल पर रास्ता बंद है।,CLOSED,Paradise,17.44180,78.48700,800,what and where
+hi05,hi,सालार जंग म्यूज़ियम के पास रोड बंद है।,CLOSED,Salar Jung Museum,17.37130,78.48040,700,what and where
+hi06,hi,नेकलेस रोड बंद है।,CLOSED,Necklace Road,17.42600,78.46700,800,what and where
+hi07,hi,माइंडस्पेस के पास एक्सीडेंट हुआ है।,ACCIDENT,Mindspace,17.44100,78.38000,700,what and where
+hi08,hi,जेबीएस के पास दुर्घटना हुई है।,ACCIDENT,Jubilee Bus Station,17.44800,78.49800,700,what and where
+hi09,hi,शिल्पारामम के पास हादसा हो गया है।,ACCIDENT,Shilparamam,17.45250,78.37800,700,what and where
+hi10,hi,यहाँ पानी भरा है।,WATER,,,,,what only
+hi11,hi,यहाँ रास्ता बंद है।,CLOSED,,,,,what only
+hi12,hi,चारमीनार के पास पानी नहीं है।,NONE,,,,,not there
+hi13,hi,नेकलेस रोड अब बंद नहीं है।,NONE,,,,,not there
+hi14,hi,अमीरपेट में पानी भरा है।,WATER,Ameerpet,17.43750,78.44825,2000,area
+hi15,hi,गोलकोंडा किले के पास बहुत ट्रैफ़िक है।,NONE,,,,,nothing to report
+mx01,mix,Biodiversity junction daggara road block ayyindi.,CLOSED,Biodiversity,17.42790,78.37550,800,what and where
+mx02,mix,IKEA ke paas paani bhara hai.,WATER,IKEA,17.43830,78.37370,700,what and where
+mx03,mix,Cyber Towers daggara accident ayyindi.,ACCIDENT,Cyber Towers,17.45040,78.38100,700,what and where
