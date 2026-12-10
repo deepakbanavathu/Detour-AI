@@ -6,11 +6,11 @@ a phone or an account and are run before a demo or a release.
 
 | Suite | Command | Needs | Count |
 | --- | --- | --- | --- |
-| Unit | `make test` | Python only | 250 |
-| SQL parse | `make test-sql` | Python only | 393 statements |
+| Unit | `make test` | Python only | 292 |
+| SQL parse | `make test-sql` | Python only | 402 statements |
 | Browser (preview data) | `make test-ui` | Playwright + Chromium | 96 |
 | Live end to end | `make test-live` | running stack with Hyderabad imported | 22 |
-| Database | `pytest -m db tests/integration` with `DETOUR_DB` set | a database with a network imported | 42 |
+| Database | `pytest -m db tests/integration` with `DETOUR_DB` set | a database with a network imported | 53 |
 
 ## 1. Advisory parsing (text to IR)
 
@@ -415,6 +415,38 @@ They cannot prove that a real phone recognises a word: that is VR-20.
 | VR-20 | Real phones, before `VOICE_REPORTS=1` is set anywhere riders use | Chrome on Android in English, Telugu and Hindi; Safari on iPhone; the page opened from the home screen on each; at a signal on a two-wheeler with a helmet; in a car; the microphone refused; data off; a listening language the phone does not offer | Manual, not yet done |
 | VR-21 | The Telugu and Hindi words in the table | read and corrected by a speaker of each | Manual, not yet done |
 | VR-22 | A phone on its side while a report waits to be sent | the waiting bar takes the map's room for those 5 seconds on a small phone; the next turn stays readable | Manual: seen in the 844x390 picture; accepted, not fixed |
+
+## 23. Voice notes in the chat (off unless `VOICE_NOTES=1`)
+
+A voice note sent in WhatsApp or Telegram is queued by the webhook and heard by a process of its own. The tests use a
+stand-in for the network and for the speech service: they prove what the code does with what a provider or a service
+returns. They cannot prove what Meta, Telegram or a real speech service send: that is VN-20. Understanding the words
+and making the report are not built yet (VN-22).
+
+| ID | Scenario | Expected | How |
+| --- | --- | --- | --- |
+| VN-01 | What each provider sends for a voice note | WhatsApp: the recording's id and whether it was recorded in the chat; Telegram: the same and its length; a forwarded note, a sound file and music are marked not recorded; a message with no id is not read | Auto `test_channels.py::test_whatsapp_voice_note_forwarded_audio_and_a_sound_file`, `test_telegram_voice_note_forwarded_voice_and_music` |
+| VN-02 | The switch | on only when `VOICE_NOTES` is exactly `1`; off: no reply, no change to the conversation, nothing queued; the wording and the consent version are as before | Auto `test_chat.py::test_voice_notes_are_off_unless_the_setting_is_exactly_one`, `test_with_voice_notes_off_the_words_and_the_consent_version_are_as_before`, `test_channels.py::test_a_voice_note_is_dropped_before_anything_is_read_or_written_when_the_switch_is_off`; Auto db `test_voice_note_db.py::test_with_the_switch_off_a_note_changes_nothing` |
+| VN-03 | A note from a person who is set up | "Got your voice note. One moment."; queued with the provider's id for the recording encrypted and nowhere readable; a length the provider did not state is accepted; exactly 30 seconds is accepted | Auto `test_chat.py::test_a_voice_note_from_a_person_who_is_set_up_is_queued`; Auto db `test_a_note_is_queued_once_with_its_id_unreadable_and_goes_with_delete` |
+| VN-04 | A note at any other point of the conversation | setup not finished, or alerts stopped: told what to do next and nothing changes; in the middle of a report: the note is not used and the report carries on | Auto `test_a_voice_note_before_setup_is_finished_changes_nothing`, `test_a_voice_note_while_alerts_are_stopped_says_how_to_start_again`, `test_a_voice_note_in_the_middle_of_a_report_is_not_used_and_the_report_carries_on`, `test_an_answer_to_still_blocked_is_not_disturbed_by_the_voice_note_steps` |
+| VN-05 | Forwarded, a sound file, or stated as longer than 30 seconds | refused in words, before the one-time question; nothing queued | Auto `test_a_forwarded_note_a_sound_file_and_a_long_note_are_refused_in_words` |
+| VN-06 | Consent | the notice and the one-time question say what happens to a note; the version is 2026-12-v3 only with the switch on; a person who agreed earlier is asked once, on a note or a report, and then sends the note again; No leaves everything as it was | Auto `test_with_voice_notes_on_the_notice_and_the_question_say_what_happens_to_a_note`, `test_a_person_who_agreed_before_voice_notes_is_asked_once_and_sends_the_note_again`, `test_with_voice_notes_on_a_report_asks_the_new_question_once_too`; Auto db `test_a_person_who_agreed_before_voice_notes_answers_once_then_the_note_is_queued` |
+| VN-07 | The same note delivered twice by the provider | one row, no second answer | Auto db `test_a_note_is_queued_once_with_its_id_unreadable_and_goes_with_delete` |
+| VN-08 | DELETE while notes wait | their rows go with the subscriber | Auto db, same test |
+| VN-09 | Nobody is listening | no speech service set, or a note has waited a minute untaken: "I cannot listen to voice notes right now" and nothing queued; once the waiting note is heard, notes are taken again | Auto db `test_with_nothing_set_up_to_listen_the_person_is_told_and_nothing_is_queued`, `test_a_note_nobody_took_makes_the_next_one_be_told_and_hearing_it_opens_the_door_again` |
+| VN-10 | Fetching a recording from WhatsApp | two steps, both with the token; a link that has run out is asked for again once and no more; gone, too big (stated, or found while reading), a provider error and a timeout each have their answer; the error passed on never holds the token | Auto `test_speech.py::test_whatsapp_fetch_is_two_steps_and_both_carry_the_token`, `test_whatsapp_link_that_has_run_out_is_asked_for_again_once_and_no_more`, `test_whatsapp_recording_that_is_gone_too_big_or_slow`, `test_fetch_without_credentials_calls_nobody` |
+| VN-11 | Fetching a recording from Telegram | the path, then the file; the same cases as VN-10; the address holds the bot token and is never passed on | Auto `test_speech.py::test_telegram_fetch_asks_for_the_path_then_the_file`, `test_telegram_path_that_has_run_out_is_asked_for_again_once_and_the_rest` |
+| VN-12 | The recording in memory, and the service | its length is read from the recording itself; the service is chosen by `SPEECH_PROVIDER`; empty or a name this build does not know means nobody is called | Auto `test_length_is_read_from_the_recording_itself`, `test_the_speech_service_is_chosen_by_a_setting_and_off_means_nobody_is_called` |
+| VN-13 | A queued note is heard | fetched by the id that was stored encrypted, answered once, and its row keeps only when, how long and how it ended; the recording and the words are in no table and no file is written | Auto db `test_a_queued_note_is_heard_answered_and_nothing_of_it_is_kept`; Auto `test_speech.py::test_the_hearing_code_has_no_way_to_write_a_recording_down` |
+| VN-14 | A recording that cannot be used | measured longer than 30 seconds, not a chat recording, too big, gone, or no words heard: each ends in its own sentence; only a usable recording reaches the service | Auto db `test_a_recording_that_cannot_be_used_ends_in_its_own_words_and_is_never_sent_to_the_service` |
+| VN-15 | A fetch or a service that fails | three tries, one a pass, then "I cannot listen"; a fault inside the loop counts as a try; the queue is not blocked | Auto db `test_a_service_or_a_fetch_that_fails_is_tried_three_times_then_the_person_is_told` |
+| VN-16 | Limits | a note nobody could hear for 10 minutes is answered "too late"; the 11th note in 20 hours is refused; refused notes and yesterday's do not count; neither fetches anything | Auto db `test_a_note_left_too_long_and_the_eleventh_of_the_day_are_refused_before_anything_is_fetched` |
+| VN-17 | Two copies of the listening process | never take the same note; one that dies mid-note leaves its note waiting | Auto db `test_two_loops_never_take_the_same_note` |
+| VN-18 | Rows of finished notes | removed after 30 days; waiting notes are not | Auto db `test_rows_of_finished_notes_are_removed_after_thirty_days_and_waiting_ones_are_not` |
+| VN-19 | The listening process | does not start with a public address on a published default secret | Auto `test_speech.py::test_the_listening_process_does_not_start_public_on_default_secrets` |
+| VN-20 | Real accounts, before `VOICE_NOTES=1` is set anywhere riders use | a real note in English, Telugu and Hindi on Telegram, then WhatsApp: what each provider really sends, the real fetch, the real speech service, a forwarded note, a long note | Manual, not yet done |
+| VN-21 | The sentences riders see | approved by the owner; the Telugu and Hindi readers of VR-21 read them | Manual, not yet done |
+| VN-22 | Understanding the words, the "report it?" question and the report | not built: a note that was heard is answered "I cannot turn voice notes into reports yet" | Not built |
 
 ## Correctness against outside evidence
 

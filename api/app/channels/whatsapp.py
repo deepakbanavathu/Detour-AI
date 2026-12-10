@@ -7,6 +7,7 @@ import hmac
 import httpx
 
 from ..config import WHATSAPP_API_VERSION, WHATSAPP_PHONE_ID, WHATSAPP_TOKEN
+from .speech import download
 
 
 def configured() -> bool:
@@ -52,6 +53,34 @@ def parse_webhook(payload: dict) -> tuple[list[dict], list[dict]]:
                 statuses.append({"id": s.get("id"), "status": (s.get("status") or "").upper(), "recipient": s.get("recipient_id"),
                                  "error": "; ".join(e.get("title", "") for e in s.get("errors") or []) or None})
     return msgs, statuses
+
+
+def fetch_media(media_id: str, max_bytes: int, timeout: float = 15.0) -> tuple[bytes | None, str | None]:
+    """A media file into memory, by its id. Two steps: the id gives a link that works for five minutes, the link gives
+    the file; both need the token. A link that has run out is asked for again, once.
+    -> (bytes, None), or (None, why): GONE, TOO_BIG, or something worth another try ('HTTP 503', 'ReadTimeout')."""
+    if not configured():
+        return None, "WhatsApp is not configured"
+    auth = {"Authorization": f"Bearer {WHATSAPP_TOKEN}"}
+    try:
+        with httpx.Client(timeout=timeout) as cl:              # redirects are not followed: the token goes to Meta only
+            for _ in (1, 2):
+                meta = cl.get(f"https://graph.facebook.com/{WHATSAPP_API_VERSION}/{media_id}", headers=auth)
+                if meta.status_code in (400, 404):
+                    return None, "GONE"
+                if meta.status_code != 200:
+                    return None, f"HTTP {meta.status_code}"
+                info = meta.json()
+                if not info.get("url"):
+                    return None, "GONE"
+                if int(info.get("file_size") or 0) > max_bytes:
+                    return None, "TOO_BIG"
+                data, why = download(cl, info["url"], auth, max_bytes)
+                if why != "EXPIRED":
+                    return data, why
+        return None, "GONE"
+    except (httpx.HTTPError, ValueError) as e:
+        return None, type(e).__name__                          # the name only: an error's text can hold the address
 
 
 def _base(to: str) -> dict:

@@ -4,6 +4,7 @@ from __future__ import annotations
 import httpx
 
 from ..config import TELEGRAM_BOT_TOKEN
+from .speech import download
 
 
 def configured() -> bool:
@@ -33,6 +34,32 @@ def parse_update(u: dict) -> dict | None:
         t = m["text"].strip()
         return {**base, "kind": "text", "text": "hi" if t.startswith("/start") else t.lstrip("/")}
     return None
+
+
+def fetch_file(file_id: str, max_bytes: int, timeout: float = 15.0) -> tuple[bytes | None, str | None]:
+    """A file into memory, by its id. getFile gives a path that works for at least an hour; the path gives the file.
+    A path that has run out is asked for again, once.
+    -> (bytes, None), or (None, why): GONE, TOO_BIG, or something worth another try ('HTTP 502', 'ReadTimeout')."""
+    if not configured():
+        return None, "Telegram is not configured"
+    try:
+        with httpx.Client(timeout=timeout) as cl:
+            for _ in (1, 2):
+                r = cl.get(f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/getFile", params={"file_id": file_id})
+                if r.status_code == 400:
+                    return None, "GONE"
+                body = r.json() if r.status_code == 200 else {}
+                path = (body.get("result") or {}).get("file_path")
+                if not body.get("ok") or not path:
+                    return None, f"HTTP {r.status_code}"
+                if int(body["result"].get("file_size") or 0) > max_bytes:
+                    return None, "TOO_BIG"
+                data, why = download(cl, f"https://api.telegram.org/file/bot{TELEGRAM_BOT_TOKEN}/{path}", {}, max_bytes)
+                if why != "EXPIRED":
+                    return data, why
+        return None, "GONE"
+    except (httpx.HTTPError, ValueError) as e:
+        return None, type(e).__name__                          # the name only: these addresses hold the bot token
 
 
 def render(reply: dict, chat_id: str) -> dict:

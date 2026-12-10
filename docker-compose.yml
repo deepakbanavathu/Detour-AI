@@ -128,6 +128,29 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # Hears the voice notes sent in the chat (VOICE_NOTES=1). It is not started by a plain "docker compose up":
+  #   docker compose --profile voice up -d voice      (or COMPOSE_PROFILES=voice in .env)
+  # While it is not running, a voice note is answered "I cannot listen right now" within a minute and nothing is kept.
+  voice:
+    build: ./api
+    command: ["python", "-m", "app.voice_worker"]
+    profiles: ["voice"]
+    environment:
+      DATABASE_URL: postgresql://detour:${DB_PASSWORD:-detour}@db:5432/akrid_detourai
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-change-me}        # only so the start-up check on published default secrets can pass
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
+      PII_KEY: ${PII_KEY:-dev-only-key-change-me}
+      PII_PEPPER: ${PII_PEPPER:-dev-only-pepper-change-me}
+      VOICE_NOTES: ${VOICE_NOTES:-}
+      SPEECH_PROVIDER: ${SPEECH_PROVIDER:-}
+      WHATSAPP_TOKEN: ${WHATSAPP_TOKEN:-}
+      WHATSAPP_PHONE_ID: ${WHATSAPP_PHONE_ID:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   dbdata:
   rpdata:

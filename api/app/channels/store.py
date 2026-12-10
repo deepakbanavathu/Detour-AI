@@ -11,6 +11,7 @@ from ..config import PII_KEY, PII_PEPPER, PUBLIC_BASE_URL, SPEECH_PROVIDER, VOIC
 from . import chat
 
 PROFILE_CODES = {"2W": ["2W"], "4W": ["4W_HATCH"], "BOTH": ["2W", "4W_HATCH"]}
+NOTE_WAIT_S = 60       # estimate: a voice note is taken within seconds; one still waiting after this means nobody is listening
 
 
 def ident(channel: str, raw_id: str) -> bytes:
@@ -165,7 +166,9 @@ def apply(c, channel: str, raw_id: str, idh: bytes, state: dict, effects: list[d
             sid = _sub_id(c, channel, idh)
             if sid is None:
                 extra.append(chat.text("Finish setting up your route first, then you can send a voice note."))
-            elif not SPEECH_PROVIDER:                               # nothing is set up to listen: say so and keep nothing
+            elif not SPEECH_PROVIDER or c.execute(                  # nothing is set up to listen, or the loop that hears notes has
+                    "SELECT 1 FROM client.voice_note WHERE status = 'QUEUED' AND created_at < now() - make_interval(secs => %s) LIMIT 1",
+                    (NOTE_WAIT_S,)).fetchone():                     # stopped taking them: say so and keep nothing
                 extra.append(chat.NOTE_CANNOT_LISTEN)
             else:                                                   # only the provider's id for the recording is kept, encrypted; a loop of its own hears it
                 c.execute(
