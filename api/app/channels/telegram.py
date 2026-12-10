@@ -11,7 +11,7 @@ def configured() -> bool:
 
 
 def parse_update(u: dict) -> dict | None:
-    """-> {'from': chat id, 'kind': text|button|location, ...} or None for updates we ignore."""
+    """-> {'from': chat id, 'kind': text|button|location|voice, ...} or None for updates we ignore."""
     if "callback_query" in u:
         q = u["callback_query"]
         chat = ((q.get("message") or {}).get("chat") or {}).get("id")
@@ -23,6 +23,12 @@ def parse_update(u: dict) -> dict | None:
     if "location" in m:
         return {**base, "kind": "location", "lat": float(m["location"]["latitude"]), "lng": float(m["location"]["longitude"]),
                 "live": "edited_message" in u or "live_period" in m["location"]}
+    if "voice" in m or "audio" in m:                           # "voice" is a note recorded in the chat; "audio" is a music or sound file
+        a = m.get("voice") or m.get("audio") or {}
+        if not a.get("file_id"):
+            return None
+        return {**base, "kind": "voice", "msg_id": str(m.get("message_id", "")), "media": a["file_id"], "seconds": a.get("duration"),
+                "recorded": "voice" in m and "forward_origin" not in m and "forward_date" not in m}
     if "text" in m:
         t = m["text"].strip()
         return {**base, "kind": "text", "text": "hi" if t.startswith("/start") else t.lstrip("/")}

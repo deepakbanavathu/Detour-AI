@@ -146,3 +146,49 @@ def test_chat_identity_is_stable_per_channel_and_not_the_number():
 
 def test_webhook_fixture_is_valid_json_roundtrip():
     assert json.loads(json.dumps(WEBHOOK))["entry"][0]["changes"][0]["field"] == "messages"
+
+
+
+# ---------------------------------------------------------------- voice notes: what each provider sends
+
+def _wa(message: dict) -> dict:
+    return {"entry": [{"changes": [{"field": "messages", "value": {"messaging_product": "whatsapp", "messages": [message]}}]}]}
+
+
+WA_VOICE = {"from": "919800000001", "id": "wamid.v1", "timestamp": "1765270000", "type": "audio",
+            "audio": {"mime_type": "audio/ogg; codecs=opus", "sha256": "c2hh", "id": "1908647269898587", "voice": True}}
+
+
+def test_whatsapp_voice_note_forwarded_audio_and_a_sound_file():
+    m = whatsapp.parse_webhook(_wa(WA_VOICE))[0][0]
+    assert m == {"from": "919800000001", "msg_id": "wamid.v1", "kind": "voice", "media": "1908647269898587", "seconds": None, "recorded": True}
+    forwarded = whatsapp.parse_webhook(_wa({**WA_VOICE, "context": {"forwarded": True}}))[0][0]
+    assert forwarded["kind"] == "voice" and forwarded["recorded"] is False
+    often = whatsapp.parse_webhook(_wa({**WA_VOICE, "context": {"frequently_forwarded": True}}))[0][0]
+    assert often["recorded"] is False
+    song = whatsapp.parse_webhook(_wa({**WA_VOICE, "audio": {"mime_type": "audio/mpeg", "sha256": "c2hh", "id": "22", "voice": False}}))[0][0]
+    assert song["kind"] == "voice" and song["media"] == "22" and song["recorded"] is False
+    assert whatsapp.parse_webhook(_wa({**WA_VOICE, "audio": {"mime_type": "audio/ogg"}})) == ([], [])     # no media id: nothing to fetch
+
+
+TG_VOICE = {"update_id": 9001, "message": {"message_id": 412, "date": 1765270000, "chat": {"id": 55, "type": "private"},
+                                           "voice": {"duration": 7, "mime_type": "audio/ogg", "file_id": "AwACAgUAAxkBAAIB", "file_unique_id": "AgADdQ", "file_size": 18234}}}
+
+
+def test_telegram_voice_note_forwarded_voice_and_music():
+    assert telegram.parse_update(TG_VOICE) == {"from": "55", "kind": "voice", "msg_id": "412", "media": "AwACAgUAAxkBAAIB", "seconds": 7, "recorded": True}
+    msg = TG_VOICE["message"]
+    for mark in ({"forward_origin": {"type": "user", "date": 1765260000}}, {"forward_date": 1765260000}):
+        assert telegram.parse_update({"message": {**msg, **mark}})["recorded"] is False
+    music = {k: val for k, val in msg.items() if k != "voice"}
+    music["audio"] = {"duration": 215, "performer": "X", "title": "Y", "mime_type": "audio/mpeg", "file_id": "CQACAgUAAxkBAAIC", "file_unique_id": "AgADdg"}
+    p = telegram.parse_update({"message": music})
+    assert (p["kind"], p["media"], p["seconds"], p["recorded"]) == ("voice", "CQACAgUAAxkBAAIC", 215, False)
+    assert telegram.parse_update({"message": {**msg, "voice": {"duration": 7}}}) is None                  # no file id: nothing to fetch
+
+
+def test_a_voice_note_is_dropped_before_anything_is_read_or_written_when_the_switch_is_off(monkeypatch):
+    monkeypatch.setattr(store, "VOICE_NOTES", False, raising=False)
+    note = telegram.parse_update(TG_VOICE)
+    assert note is not None
+    assert store.handle_inbound(None, "TELEGRAM", note["from"], note) == []          # no connection is touched: None would raise

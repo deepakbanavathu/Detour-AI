@@ -42,6 +42,12 @@ def parse_webhook(payload: dict) -> tuple[list[dict], list[dict]]:
                 elif t == "button":                              # quick-reply button on a template
                     b = m.get("button") or {}
                     msgs.append({**base, "kind": "text", "text": b.get("text") or b.get("payload", "")})
+                elif t == "audio":                               # "voice" is true only for a note recorded in the chat, not a sound file
+                    a = m.get("audio") or {}
+                    ctx = m.get("context") or {}
+                    if a.get("id"):                              # Meta does not say how long it is; the length is checked when it is fetched
+                        msgs.append({**base, "kind": "voice", "media": a["id"], "seconds": None,
+                                     "recorded": bool(a.get("voice")) and not (ctx.get("forwarded") or ctx.get("frequently_forwarded"))})
             for s in v.get("statuses", []):
                 statuses.append({"id": s.get("id"), "status": (s.get("status") or "").upper(), "recipient": s.get("recipient_id"),
                                  "error": "; ".join(e.get("title", "") for e in s.get("errors") or []) or None})

@@ -76,6 +76,8 @@ services:
       PII_KEY: ${PII_KEY:-dev-only-key-change-me}
       PII_PEPPER: ${PII_PEPPER:-dev-only-pepper-change-me}
       VOICE_REPORTS: ${VOICE_REPORTS:-}
+      VOICE_NOTES: ${VOICE_NOTES:-}
+      SPEECH_PROVIDER: ${SPEECH_PROVIDER:-}
       WHATSAPP_TOKEN: ${WHATSAPP_TOKEN:-}
       WHATSAPP_PHONE_ID: ${WHATSAPP_PHONE_ID:-}
       WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET:-}

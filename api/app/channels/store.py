@@ -7,7 +7,7 @@ import json
 from datetime import datetime, timezone
 
 from .. import profiles, routing
-from ..config import PII_KEY, PII_PEPPER, PUBLIC_BASE_URL
+from ..config import PII_KEY, PII_PEPPER, PUBLIC_BASE_URL, SPEECH_PROVIDER, VOICE_NOTES
 from . import chat
 
 PROFILE_CODES = {"2W": ["2W"], "4W": ["4W_HATCH"], "BOTH": ["2W", "4W_HATCH"]}
@@ -16,6 +16,11 @@ PROFILE_CODES = {"2W": ["2W"], "4W": ["4W_HATCH"], "BOTH": ["2W", "4W_HATCH"]}
 def ident(channel: str, raw_id: str) -> bytes:
     """Stable, non-reversible id for a chat: the database never needs the phone number to recognise a sender."""
     return hmac.new(PII_PEPPER.encode(), f"{channel}:{raw_id}".encode(), hashlib.sha256).digest()
+
+
+def note_key(channel: str, raw_id: str, msg_id: str) -> bytes:
+    """One voice note as the provider numbered it: a redelivery is recognised without the number being kept."""
+    return hmac.new(PII_PEPPER.encode(), f"note:{channel}:{raw_id}:{msg_id}".encode(), hashlib.sha256).digest()
 
 
 def get_state(c, channel: str, idh: bytes) -> dict | None:
@@ -156,6 +161,20 @@ def apply(c, channel: str, raw_id: str, idh: bytes, state: dict, effects: list[d
                 extra.append(chat.text(f"Thanks. That matches a report already on {res['road']}, so it now counts as confirmed."))
             else:
                 extra.append(chat.text(f"Noted on {res['road']}. Thank you. People whose route passes there will be asked to confirm it."))
+        elif do == "voice_note":
+            sid = _sub_id(c, channel, idh)
+            if sid is None:
+                extra.append(chat.text("Finish setting up your route first, then you can send a voice note."))
+            elif not SPEECH_PROVIDER:                               # nothing is set up to listen: say so and keep nothing
+                extra.append(chat.NOTE_CANNOT_LISTEN)
+            else:                                                   # only the provider's id for the recording is kept, encrypted; a loop of its own hears it
+                c.execute(
+                    """
+                    INSERT INTO client.voice_note (sub_id, channel, msg_key, media_enc, seconds)
+                    VALUES (%s, %s, %s, pgp_sym_encrypt(%s, %s), %s)
+                    ON CONFLICT (msg_key) DO NOTHING
+                    """,
+                    (sid, channel, note_key(channel, raw_id, e.get("msg_id") or e["media"]), e["media"], PII_KEY, e["seconds"]))
         elif do == "confirm":
             from . import reports
             sid = _sub_id(c, channel, idh)
@@ -178,6 +197,11 @@ def apply(c, channel: str, raw_id: str, idh: bytes, state: dict, effects: list[d
 
 def handle_inbound(c, channel: str, raw_id: str, msg: dict) -> list[dict]:
     """One inbound message -> the replies to send. Commits its own work."""
+    if msg["kind"] == "voice":
+        if not VOICE_NOTES:
+            return []                                               # switched off: ignored, as every message type we do not read is
+        if c.execute("SELECT 1 FROM client.voice_note WHERE msg_key = %s", (note_key(channel, raw_id, msg.get("msg_id") or msg["media"]),)).fetchone():
+            return []                                               # the provider sent it again: it is queued already
     idh = ident(channel, raw_id)
     state, replies, effects = chat.step(get_state(c, channel, idh), msg)
     state, extra = apply(c, channel, raw_id, idh, state, effects)

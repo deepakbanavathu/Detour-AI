@@ -51,6 +51,10 @@ CHECK_AFTER_MIN = int(os.environ.get("CHECK_AFTER_MIN", "20"))               # "
 # Spoken reports on the live route page. Off unless set to exactly 1: the phone's browser sends the rider's voice to
 # its own speech service, so this is switched on deliberately, after it has been tried on real phones.
 VOICE_REPORTS = os.environ.get("VOICE_REPORTS", "") == "1"
+# Voice notes sent in the chat (WhatsApp, Telegram) as reports. Off unless set to exactly 1: a note goes on to a speech
+# service, so this is switched on deliberately. With it off a voice note is ignored, as every message type we do not read is.
+VOICE_NOTES = os.environ.get("VOICE_NOTES", "") == "1"
+SPEECH_PROVIDER = os.environ.get("SPEECH_PROVIDER", "")                      # '' = nothing listens: notes are answered "cannot listen", none queued; 'log' = tests
 
 # Route searches anyone can start (the pack, status and re-route addresses). Estimates, per server process: the live
 # route page asks for status once a minute, so 30 a minute per route or trip leaves room for reloads.
