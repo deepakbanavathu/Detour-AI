@@ -1,17 +1,25 @@
 """Voice notes in the chat against a real database: the queued row, the switch, a redelivery, the one-time question
-and DELETE. Nothing here fetches or hears a recording.
+and DELETE; the loop that hears a queued note, with stand-ins for the fetch and the speech service; and what a note
+says, read against the real place index and held to a recorded floor (tests/data/voice_note_baseline.json; raise it
+with `python scripts/voice_note_score.py --write-baseline` when the reading gets better).
 
 Runs only when DETOUR_DB points at a database with a road network imported and migration 025 applied:
   DETOUR_DB=postgresql://detour:detour@127.0.0.1:5432/akrid_detourai python -m pytest -m db tests/integration/test_voice_note_db.py
-It creates throwaway Telegram subscribers and removes everything it made.
+It creates throwaway Telegram subscribers and removes everything it made. The floor tests only read.
 """
 import importlib
+import json
 import struct
+import sys
 import uuid
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from conftest import forget, long_road, onboard
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+import voice_note_score as vs  # noqa: E402
 
 pytestmark = pytest.mark.db
 
@@ -437,3 +445,65 @@ def test_rows_of_finished_notes_are_removed_after_thirty_days_and_waiting_ones_a
         assert [r["note_id"] for r in rows(c, sub)] == [recent, waiting] and old < recent
     finally:
         forget(c, [user], [])
+
+
+# ---------------------------------------------------------------- what a note says, against the real place index
+
+@pytest.fixture
+def sheet(db):
+    """sheet() reads every sentence of tests/data/voice_notes.csv, as written, with the chat's own function and this
+    database's place index. Reads only."""
+    c = db
+    c.rollback()
+    here = c.execute("SELECT EXISTS (SELECT 1 FROM geo.gazetteer WHERE lower(canonical) = 'ameerpet' AND geom && ST_Expand(ST_SetSRID(ST_MakePoint(78.4483, 17.4375), 4326), 0.05)) AS yes").fetchone()["yes"]
+    c.rollback()
+    if not here:
+        pytest.skip("the voice note sheet is for Hyderabad and this place index is another city's, or is empty")
+    from app import gazetteer
+
+    def read(heard_by_note: dict | None = None) -> list[dict]:
+        notes = vs.load()
+        results = vs.understood(notes, heard_by_note or {n.id: [[n.say]] for n in notes}, lambda t: gazetteer.suggest(c, t))
+        c.rollback()
+        return results
+
+    return read
+
+
+def test_voice_notes_are_read_at_least_as_well_as_when_the_floor_was_recorded(db, sheet):
+    floors = json.loads(vs.BASELINE.read_text(encoding="utf-8"))["floors"]
+    assert vs.AS_WRITTEN in floors
+    heard = json.loads(vs.TRANSCRIPTS.read_text(encoding="utf-8")) if vs.TRANSCRIPTS.exists() else {}
+    for name, floor in floors.items():
+        by_note: dict[str, list[list[str]]] | None = None
+        if name != vs.AS_WRITTEN:
+            assert name in heard, f"a floor is recorded for {name} and what it heard is not in {vs.TRANSCRIPTS.name}"
+            by_note = {}
+            for e in heard[name].values():
+                by_note.setdefault(e["note"], []).append(e["texts"])
+        now = vs.read_tally(sheet(by_note))
+        assert vs.below(now, floor) == [], f"{name}: voice notes are read worse than the recorded floor: {now['all']} against {floor['all']}"
+
+
+def test_the_floor_notices_a_report_word_or_a_joining_word_that_is_removed(db, sheet, monkeypatch):
+    from app.channels import voice_note as vn
+    floor = json.loads(vs.BASELINE.read_text(encoding="utf-8"))["floors"][vs.AS_WRITTEN]
+    monkeypatch.setitem(vn.WORDS, "WATER", [w for w in vn.WORDS["WATER"] if w != "water"])
+    worse = vs.below(vs.read_tally(sheet()), floor)
+    assert any(line.startswith("en: kind was 15") for line in worse), worse
+    monkeypatch.undo()
+    monkeypatch.setattr(vn, "AFTER", [w for w in vn.AFTER if w != "దగ్గర"])
+    worse = vs.below(vs.read_tally(sheet()), floor)
+    assert any(line.startswith("te: offered was") for line in worse), worse
+
+
+def test_named_places_lie_within_the_snap_distance_as_often_as_when_it_was_chosen(db, sheet):
+    from app.channels import voice_note as vn
+    base = json.loads(vs.BASELINE.read_text(encoding="utf-8"))
+    assert vn.NAMED_SNAP_M == base["named_snap_m"]                  # the constant and the table it was chosen from move together
+    then = [p for p in base["road_m"] if p["road_m"] is not None and p["road_m"] <= vn.NAMED_SNAP_M]
+    assert len(then) == 13 and len(base["road_m"]) == 15            # a park and a lake have their point far from any road: they get "send a pin"
+    c = db
+    now = vs.road_distances(c, sheet())
+    c.rollback()
+    assert sum(1 for p in now if p["road_m"] is not None and p["road_m"] <= vn.NAMED_SNAP_M) >= len(then)

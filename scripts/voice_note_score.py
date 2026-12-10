@@ -13,6 +13,10 @@ Two place counts are kept, because they answer different questions:
 
 Only the city's own place index is asked (gazetteer.suggest), as in scripts/search_score.py.
 
+A third count is the server's own reading (app.channels.voice_note.understand): the place it would show the person, or
+its reason for asking for a pin. That count has a recorded floor (tests/data/voice_note_baseline.json), as place search
+has: a change to the words or the lookup must read at least as many notes right, and offer no more wrong places.
+
 Recordings are people's voices: they live under data/voice_notes/, which git ignores, as
   data/voice_notes/<speaker>/<desk|road>/<note id>.<ogg|opus|wav|m4a|mp3>
 and are sent only to the services each speaker agreed to. What a service heard is kept in
@@ -23,6 +27,7 @@ usage, beside a database with a place index:
   SARVAM_API_KEY=... python scripts/voice_note_score.py --transcribe sarvam      send new recordings, keep the words
   SPEECH_BASE_URL=http://box:8000 python scripts/voice_note_score.py --transcribe local      a self-hosted model
   DATABASE_URL=postgresql://detour:...@127.0.0.1:5432/akrid_detourai python scripts/voice_note_score.py --out docs/VOICE_NOTE_SCORE.md
+  python scripts/voice_note_score.py --write-baseline                record the server's reading as the new floor
 
 The two adapters follow the services' documents and have not been run against a live account or a real box.
 """
@@ -45,6 +50,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SHEET = ROOT / "tests" / "data" / "voice_notes.csv"
 TRANSCRIPTS = ROOT / "tests" / "data" / "voice_note_transcripts.json"
+BASELINE = ROOT / "tests" / "data" / "voice_note_baseline.json"
+AS_WRITTEN = "as written"                         # every sentence of the sheet heard perfectly: the only floor until recordings exist
 RECORDINGS = ROOT / "data" / "voice_notes"
 CARD = ROOT / "api" / "app" / "static" / "card.html"       # the approved report words live in the live route page
 KINDS = ("WATER", "CLOSED", "ACCIDENT")
@@ -208,7 +215,7 @@ def tally(results: list[dict]) -> dict[str, dict[str, int]]:
     return out
 
 
-def report(by_service: dict[str, list[dict]], costs: dict[str, dict], when: str) -> str:
+def report(by_service: dict[str, list[dict]], costs: dict[str, dict], when: str, read: dict[str, list[dict]] | None = None) -> str:
     lines = ["# Voice note score", "",
              f"Scored on {when} against `tests/data/voice_notes.csv` by `scripts/voice_note_score.py`.",
              "Kind right: the sentence became the right kind of report, or none when none was meant.",
@@ -230,6 +237,14 @@ def report(by_service: dict[str, list[dict]], costs: dict[str, dict], when: str)
         lost = [r for r in results if r["note"].place and r["phrase"] is None]
         lines += ["", f"Kind wrong ({len(wrong)}): " + ("; ".join(f"{r['note'].id} heard as {r['got']}: \"{r['texts'][0] if r['texts'] else ''}\"" for r in wrong) or "none"),
                   "", f"Place not found by any phrase ({len(lost)}): " + ("; ".join(f"{r['note'].id} ({r['note'].place}): \"{r['texts'][0] if r['texts'] else ''}\"" for r in lost) or "none"), ""]
+        if read and service in read:
+            lines += ["As the chat would read it (named: notes that say a landmark, junction or building; wrong: a place shown that was not the one said):", "",
+                      "| Language | Notes | Kind right | Named | Offered first | Offered | Other notes | Ended right | Wrong place shown |", "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+            rt = read_tally(read[service])
+            for g in [x for x in (*LANGUAGES, "all") if x in rt]:
+                x = rt[g]
+                lines.append(f"| {'All' if g == 'all' else g} | {x['n']} | {x['kind']} | {x['named']} | {x['first']} | {x['offered']} | {x['rest']} | {x['rest_ok']} | {x['wrong']} |")
+            lines.append("")
     return "\n".join(lines)
 
 
@@ -249,6 +264,78 @@ def score(notes: list[Note], heard_by_note: dict[str, list[list[str]]], words, n
             whole, phrase = place_ranks(n, texts, words, nots, ask) if n.place else (None, None)
             out.append({"note": n, "texts": texts, "got": got, "kind_ok": kind_right(n, got), "whole": whole, "phrase": phrase})
     return out
+
+
+# ---------------------------------------------------------------- the server's own reading, and its floor
+
+def understood(notes: list[Note], heard_by_note: dict[str, list[list[str]]], suggest) -> list[dict]:
+    """One result per recording of each note, read by the function the chat will use. `suggest(text)` asks the index.
+    right: a named place is offered, an area is called an area, a note with no place asks for a pin, a note that must
+    report nothing reports nothing. wrong: a place is shown to the person and it is not the one they said."""
+    sys.path.insert(0, str(ROOT / "api"))
+    from app.channels import voice_note as vn
+    cache: dict[str, list[dict]] = {}
+
+    def ask(text: str) -> list[dict]:
+        if text not in cache:
+            cache[text] = suggest(text)
+        return cache[text]
+
+    out = []
+    for n in notes:
+        for texts in heard_by_note.get(n.id, []):
+            u = vn.understand(texts, ask)
+            near = [bool(n.place) and metres(n.lat, n.lng, p["lat"], p["lng"]) <= n.within_m for p in u.places]
+            named = bool(n.place) and n.group != "area"
+            right = (u.why in ("PLACE", "PICK") and any(near)) if named else (u.why == "AREA" and near[:1] == [True]) if n.place \
+                else u.why == "NO_PLACE" if n.kind in KINDS else u.kind is None
+            out.append({"note": n, "texts": texts, "why": u.why, "places": u.places, "kind_ok": kind_right(n, u.kind or u.why), "named": named,
+                        "right": right, "first": named and near[:1] == [True], "wrong": bool(u.places) and not any(near)})
+    return out
+
+
+def read_tally(results: list[dict]) -> dict[str, dict[str, int]]:
+    """Per language and overall. named: notes that say a landmark, junction or building; first: the first place offered
+    is that one; offered: it is among the places offered; rest_ok: every other note ended as it should."""
+    out: dict[str, dict[str, int]] = {}
+    for r in results:
+        for key in (r["note"].language, "all"):
+            t = out.setdefault(key, {"n": 0, "kind": 0, "named": 0, "first": 0, "offered": 0, "rest": 0, "rest_ok": 0, "wrong": 0})
+            t["n"] += 1
+            t["kind"] += int(r["kind_ok"])
+            t["named" if r["named"] else "rest"] += 1
+            t["first"] += int(r["first"])
+            t["offered" if r["named"] else "rest_ok"] += int(r["right"])
+            t["wrong"] += int(r["wrong"])
+    return out
+
+
+def below(now: dict[str, dict[str, int]], floor: dict[str, dict[str, int]]) -> list[str]:
+    """Where this reading is worse than the recorded floor. Empty when it is at least as good everywhere."""
+    out = []
+    for lang, was in floor.items():
+        got = now.get(lang)
+        if got is None or got["n"] != was["n"]:
+            out.append(f"{lang}: the floor was recorded on {was['n']} notes and this run has {got['n'] if got else 0}; record the floor again")
+            continue
+        out += [f"{lang}: {k} was {was[k]}, now {got[k]}" for k in ("kind", "first", "offered", "rest_ok") if got[k] < was[k]]
+        if got["wrong"] > was["wrong"]:
+            out.append(f"{lang}: wrong places offered was {was['wrong']}, now {got['wrong']}")
+    return out
+
+
+def road_distances(c, results: list[dict]) -> list[dict]:
+    """How far the point of each place the notes came to lies from the nearest road: what a snap distance must cover."""
+    seen: dict[int, dict] = {}
+    for r in results:
+        for p in r["places"]:
+            if p["feature_class"] == "AREA" or p["gaz_id"] in seen:
+                continue
+            m = c.execute("""SELECT min(ST_Distance(e.geom::geography, q.pt::geography)) AS m
+                             FROM (SELECT ST_SetSRID(ST_MakePoint(%s, %s), 4326) AS pt) q
+                             JOIN net.edge e ON e.geom && ST_Expand(q.pt, 0.02)""", (p["lng"], p["lat"])).fetchone()["m"]
+            seen[p["gaz_id"]] = {"name": p["name"], "feature_class": p["feature_class"], "road_m": None if m is None else round(float(m))}
+    return sorted(seen.values(), key=lambda x: (x["road_m"] is None, x["road_m"], x["name"]))
 
 
 # ---------------------------------------------------------------- recordings and the services
@@ -338,6 +425,7 @@ def main() -> int:
     ap.add_argument("--transcribe", choices=("sarvam", "local"), help="send recordings not yet heard to this service, then stop")
     ap.add_argument("--as-written", action="store_true", help="also score every sentence as if it had been heard perfectly")
     ap.add_argument("--out", type=Path, help="write the report here (Markdown)")
+    ap.add_argument("--write-baseline", action="store_true", help=f"record the server's reading in {BASELINE.relative_to(ROOT)}")
     a = ap.parse_args()
     notes = load(a.csv)
     store = json.loads(a.transcripts.read_text(encoding="utf-8")) if a.transcripts.exists() else {}
@@ -349,8 +437,8 @@ def main() -> int:
         print(f"{sent} recordings sent to {a.transcribe}; what was heard is in {a.transcripts}")
         return 0
     heard_by: dict[str, dict[str, list[list[str]]]] = {}
-    if a.as_written:
-        heard_by["as written (every word heard perfectly)"] = {n.id: [[n.say]] for n in notes}
+    if a.as_written or a.write_baseline:
+        heard_by[AS_WRITTEN] = {n.id: [[n.say]] for n in notes}
     for service, entries in store.items():
         for e in entries.values():
             heard_by.setdefault(service, {}).setdefault(e["note"], []).append(e["texts"])
@@ -364,12 +452,26 @@ def main() -> int:
     try:
         with conn() as c:
             by_service = {s: score(notes, h, words, nots, lambda t: gazetteer.suggest(c, t, limit=TOP)) for s, h in heard_by.items()}
+            read = {s: understood(notes, h, lambda t: gazetteer.suggest(c, t)) for s, h in heard_by.items()}
+            roads = road_distances(c, read[AS_WRITTEN]) if a.write_baseline else []
             c.rollback()
     finally:
         close_pool()
-    text = report(by_service, costs_of(store), date.today().isoformat())
+    when = date.today().isoformat()
+    text = report(by_service, costs_of(store), when, read)
     if a.out:
         a.out.write_text(text, encoding="utf-8", newline="\n")
+    if a.write_baseline:
+        from app.channels.voice_note import NAMED_SNAP_M
+        record = {"scored_on": when, "sheet": a.csv.name, "floors": {s: read_tally(r) for s, r in read.items()},
+                  "named_snap_m": NAMED_SNAP_M, "road_m": roads}
+        tmp = BASELINE.with_name(BASELINE.name + ".tmp")
+        tmp.write_text(json.dumps(record, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
+        os.replace(tmp, BASELINE)
+    for s, results in read.items():
+        x = read_tally(results)["all"]
+        print(f"{s}, as the chat would read it: kind right {x['kind']} of {x['n']}; of {x['named']} named places, first {x['first']}, offered {x['offered']}; "
+              f"of {x['rest']} other notes, ended right {x['rest_ok']}; wrong place shown {x['wrong']}")
     for s, results in by_service.items():
         x = tally(results)["all"]
         print(f"{s}: {x['n']} notes, kind right {x['kind']}; of {x['placed']} with a place, whole sentence {x['whole1']} first / {x['whole3']} in three, any phrase {x['phrase1']} / {x['phrase3']}")

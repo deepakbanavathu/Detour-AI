@@ -1,0 +1,136 @@
+{
+ "floors": {
+  "as written": {
+   "all": {
+    "first": 18,
+    "kind": 48,
+    "n": 48,
+    "named": 30,
+    "offered": 18,
+    "rest": 18,
+    "rest_ok": 16,
+    "wrong": 0
+   },
+   "en": {
+    "first": 9,
+    "kind": 15,
+    "n": 15,
+    "named": 9,
+    "offered": 9,
+    "rest": 6,
+    "rest_ok": 6,
+    "wrong": 0
+   },
+   "hi": {
+    "first": 2,
+    "kind": 15,
+    "n": 15,
+    "named": 9,
+    "offered": 2,
+    "rest": 6,
+    "rest_ok": 5,
+    "wrong": 0
+   },
+   "mix": {
+    "first": 3,
+    "kind": 3,
+    "n": 3,
+    "named": 3,
+    "offered": 3,
+    "rest": 0,
+    "rest_ok": 0,
+    "wrong": 0
+   },
+   "te": {
+    "first": 4,
+    "kind": 15,
+    "n": 15,
+    "named": 9,
+    "offered": 4,
+    "rest": 6,
+    "rest_ok": 5,
+    "wrong": 0
+   }
+  }
+ },
+ "named_snap_m": 150.0,
+ "road_m": [
+  {
+   "feature_class": "SIGNAL",
+   "name": "Paradise",
+   "road_m": 0
+  },
+  {
+   "feature_class": "LANDMARK",
+   "name": "Charminar (u/c)",
+   "road_m": 4
+  },
+  {
+   "feature_class": "ROAD",
+   "name": "Tank Bund Road",
+   "road_m": 4
+  },
+  {
+   "feature_class": "LANDMARK",
+   "name": "Cyber Towers",
+   "road_m": 5
+  },
+  {
+   "feature_class": "ROAD",
+   "name": "Inorbit Mall Road",
+   "road_m": 5
+  },
+  {
+   "feature_class": "ROAD",
+   "name": "Secunderabad Railway Station Road",
+   "road_m": 5
+  },
+  {
+   "feature_class": "LANDMARK",
+   "name": "Secunderabad",
+   "road_m": 14
+  },
+  {
+   "feature_class": "LANDMARK",
+   "name": "GVK One",
+   "road_m": 21
+  },
+  {
+   "feature_class": "LANDMARK",
+   "name": "Charminar",
+   "road_m": 28
+  },
+  {
+   "feature_class": "LANDMARK",
+   "name": "Inorbit Mall Cyberabad",
+   "road_m": 46
+  },
+  {
+   "feature_class": "LANDMARK",
+   "name": "PeopleLink Unified Communications Pvt.Ltd",
+   "road_m": 50
+  },
+  {
+   "feature_class": "LANDMARK",
+   "name": "IKEA",
+   "road_m": 78
+  },
+  {
+   "feature_class": "LANDMARK",
+   "name": "Biodiversity Park",
+   "road_m": 98
+  },
+  {
+   "feature_class": "LANDMARK",
+   "name": "Kasu Brahmananda Reddy National Park",
+   "road_m": 445
+  },
+  {
+   "feature_class": "LANDMARK",
+   "name": "Hussain Sagar",
+   "road_m": 985
+  }
+ ],
+ "scored_on": "2026-12-10",
+ "sheet": "voice_notes.csv"
+}

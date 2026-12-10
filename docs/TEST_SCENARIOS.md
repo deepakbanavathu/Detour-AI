@@ -6,11 +6,11 @@ a phone or an account and are run before a demo or a release.
 
 | Suite | Command | Needs | Count |
 | --- | --- | --- | --- |
-| Unit | `make test` | Python only | 292 |
+| Unit | `make test` | Python only | 339 |
 | SQL parse | `make test-sql` | Python only | 402 statements |
 | Browser (preview data) | `make test-ui` | Playwright + Chromium | 96 |
 | Live end to end | `make test-live` | running stack with Hyderabad imported | 22 |
-| Database | `pytest -m db tests/integration` with `DETOUR_DB` set | a database with a network imported | 53 |
+| Database | `pytest -m db tests/integration` with `DETOUR_DB` set | a database with a network imported | 56 |
 
 ## 1. Advisory parsing (text to IR)
 
@@ -420,8 +420,9 @@ They cannot prove that a real phone recognises a word: that is VR-20.
 
 A voice note sent in WhatsApp or Telegram is queued by the webhook and heard by a process of its own. The tests use a
 stand-in for the network and for the speech service: they prove what the code does with what a provider or a service
-returns. They cannot prove what Meta, Telegram or a real speech service send: that is VN-20. Understanding the words
-and making the report are not built yet (VN-22).
+returns. They cannot prove what Meta, Telegram or a real speech service send: that is VN-20. What a note says is read
+by `app/channels/voice_note.py` (VN-23 to VN-31), measured so far only on the sheet's sentences as written; the
+question to the person and the report are not built yet (VN-22).
 
 | ID | Scenario | Expected | How |
 | --- | --- | --- | --- |
@@ -446,7 +447,18 @@ and making the report are not built yet (VN-22).
 | VN-19 | The listening process | does not start with a public address on a published default secret | Auto `test_speech.py::test_the_listening_process_does_not_start_public_on_default_secrets` |
 | VN-20 | Real accounts, before `VOICE_NOTES=1` is set anywhere riders use | a real note in English, Telugu and Hindi on Telegram, then WhatsApp: what each provider really sends, the real fetch, the real speech service, a forwarded note, a long note | Manual, not yet done |
 | VN-21 | The sentences riders see | approved by the owner; the Telugu and Hindi readers of VR-21 read them | Manual, not yet done |
-| VN-22 | Understanding the words, the "report it?" question and the report | not built: a note that was heard is answered "I cannot turn voice notes into reports yet" | Not built |
+| VN-22 | The "report it?" question and the report | not built: a note that was heard is answered "I cannot turn voice notes into reports yet"; what a note says (VN-23 to VN-31) is read by nothing in the chat yet | Not built |
+| VN-23 | The words a note is read by | the server's report words and "not there" words are the live route page's own, word for word; every sentence of the sheet gets the kind the page's rule gives it | Auto `test_voice_note.py::test_the_report_words_are_the_live_route_pages_own`, `test_every_sheet_sentence_gets_the_kind_the_page_rule_gives_it` |
+| VN-24 | An approved word and a place the index knows | that place and its kind, in English, Telugu, Hindi and a mix; the words beside a joining word ("near", "daggara", "ke paas") are looked up first; fillers and "the road" never; a second reading from the service is used when the first names no place | Auto `test_an_approved_word_and_a_place_the_index_knows_give_that_place_and_its_kind`, `test_the_words_beside_a_joining_word_are_asked_before_the_rest_and_fillers_never`, `test_a_second_reading_from_the_service_is_used_when_the_first_names_no_place` |
+| VN-25 | The thing is gone, no approved word, or two kinds | nothing to report, and no place is looked up | Auto `test_a_sentence_that_says_it_is_gone_reports_nothing_and_no_place_is_looked_up`, `test_no_approved_word_or_two_kinds_report_nothing_and_no_place_is_looked_up` |
+| VN-26 | A kind and no place | the kind is kept, for the pin: "here", or a place the index does not know | Auto `test_a_kind_with_no_place_keeps_the_kind_and_asks_the_index_nothing`, `test_a_place_the_index_does_not_know_keeps_the_kind_and_shows_nothing` |
+| VN-27 | A whole area | called an area, even when a landmark has the same name | Auto `test_a_whole_area_is_called_an_area_and_a_landmark_of_the_same_name_does_not_change_that` |
+| VN-28 | More than one place of the name | two or three are offered, the index's best known first; when more than three answer, only those named closest to what was said are kept, and if that still leaves more than three the note names no place (the pin is asked for instead of a guess); index rows within 300 m are one place; "signal", "junction" or "flyover" in what was said picks that sort | Auto `test_two_or_three_places_of_one_name_are_offered_to_pick_from`, `test_a_name_more_than_three_places_share_does_not_say_where`, `test_when_too_many_places_answer_the_ones_named_closest_to_what_was_said_are_kept`, `test_rows_of_one_place_are_shown_once`, `test_a_word_for_the_sort_of_place_picks_that_sort` |
+| VN-29 | How sure a name must be | a place's own whole name, then a stored short or other-script form, then a spelling at the place index's own bar (0.62) and nothing below it; a name that only starts a place's name counts only when it is all that was said beside a joining word; a road word inside "road closed" can still end the name; an everyday word ("house", "office", "bus stop", "temple", "petrol pump", "the flyover") is never looked up alone, though the index holds places called that; a name counts only when the words left out of it are all everyday words ("Raheja Mindspace" is not a road called Raheja); a long ramble with no name asks the index nothing, and one with many names at most 40 times | Auto `test_the_strongest_reading_of_a_name_wins`, `test_a_close_spelling_is_taken_at_the_place_indexs_own_bar_and_nothing_below_it`, `test_a_name_that_only_starts_a_places_name_counts_when_it_is_all_that_was_said_beside_the_joining_word`, `test_a_road_word_inside_a_report_phrase_can_still_end_the_name`, `test_an_everyday_word_is_not_a_place_though_the_index_holds_places_called_that`, `test_a_name_is_all_that_was_said_beside_the_joining_word_apart_from_everyday_words`, `test_a_long_ramble_asks_the_index_nothing_and_many_names_a_bounded_number_of_times` |
+| VN-30 | The floor, on the sheet's 48 sentences as written, against the real place index | recorded 2026-12-10: kind right 48 of 48; of 30 notes that name a landmark, 18 are offered and all 18 first (English 9 of 9, mixed 3 of 3, Telugu 4 of 9, Hindi 2 of 9: the rest are names the index does not hold in that script); 16 of 18 other notes end as they should; no wrong place is shown. A change that reads worse fails; a removed report word or joining word is noticed | Auto `test_voice_note.py::test_the_reading_is_scored_and_a_worse_reading_is_named`; Auto db `test_voice_note_db.py::test_voice_notes_are_read_at_least_as_well_as_when_the_floor_was_recorded`, `test_the_floor_notices_a_report_word_or_a_joining_word_that_is_removed` |
+| VN-31 | How far a named place's point lies from a road | measured on the 15 places the sheet comes to: 13 within 98 m, then a park at 445 m and a lake at 985 m; 150 m is the distance chosen for reports made from a name | Auto db `test_named_places_lie_within_the_snap_distance_as_often_as_when_it_was_chosen` |
+| VN-32 | The floor on real recordings | the same count on what a speech service heard, per service, once people have recorded the sheet (`scripts/voice_note_score.py --transcribe`, then `--write-baseline`) | Not yet: no recordings |
+| VN-33 | The joining, filler and everyday words (roads, "house", "bus stop") | read by the Telugu and Hindi readers of VR-21 and approved by the owner before a note is read by them for riders | Manual, not yet done |
 
 ## Correctness against outside evidence
 
