@@ -4,11 +4,12 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import time
 from datetime import datetime, timezone
 
 from .. import profiles, routing
 from ..config import PII_KEY, PII_PEPPER, PUBLIC_BASE_URL, SPEECH_PROVIDER, VOICE_NOTES
-from . import chat
+from . import chat, voice_note
 
 PROFILE_CODES = {"2W": ["2W"], "4W": ["4W_HATCH"], "BOTH": ["2W", "4W_HATCH"]}
 NOTE_WAIT_S = 60       # estimate: a voice note is taken within seconds; one still waiting after this means nobody is listening
@@ -154,10 +155,13 @@ def apply(c, channel: str, raw_id: str, idh: bytes, state: dict, effects: list[d
             if sid is None:
                 extra.append(chat.text("Finish setting up your route first, then you can report."))
                 continue
-            res = reports.create(c, sid, e["kind"], e["lat"], e["lng"], via="CHAT")
+            named = e.get("via") == "NOTE"                          # a place named in a voice note: its point may be a building's middle
+            res = reports.create(c, sid, e["kind"], e["lat"], e["lng"], via="NOTE" if named else "CHAT",
+                                 snap_m=voice_note.NAMED_SNAP_M if named else reports.SNAP_M)
             if not res["ok"]:
-                extra.append(chat.text("That pin is not on a road I know. Send REPORT again and share a pin on the road itself." if res["reason"] == "no_road"
-                                       else "You have reached today's limit for reports. Thank you for the ones you sent."))
+                extra.append(chat.text("You have reached today's limit for reports. Thank you for the ones you sent." if res["reason"] != "no_road"
+                                       else "That place is not close enough to a road I know. Send REPORT and share a pin on the road itself." if named
+                                       else "That pin is not on a road I know. Send REPORT again and share a pin on the road itself."))
             elif res["merged"]:
                 extra.append(chat.text(f"Thanks. That matches a report already on {res['road']}, so it now counts as confirmed."))
             else:
@@ -198,6 +202,16 @@ def apply(c, channel: str, raw_id: str, idh: bytes, state: dict, effects: list[d
     return state, extra
 
 
+def note_heard(c, channel: str, raw_id: str, read: dict) -> list[dict]:
+    """What the loop understood from a voice note, put to the conversation -> the replies to send. It only asks: a
+    report is made by the person's own Yes, through handle_inbound. No commit: the caller finishes the note's row with it."""
+    idh = ident(channel, raw_id)
+    state, replies, effects = chat.step(get_state(c, channel, idh), {"kind": "note_read", **read}, now=time.time())
+    state, extra = apply(c, channel, raw_id, idh, state, effects)
+    set_state(c, channel, idh, state)
+    return extra if extra else replies
+
+
 def handle_inbound(c, channel: str, raw_id: str, msg: dict) -> list[dict]:
     """One inbound message -> the replies to send. Commits its own work."""
     if msg["kind"] == "voice":
@@ -206,7 +220,9 @@ def handle_inbound(c, channel: str, raw_id: str, msg: dict) -> list[dict]:
         if c.execute("SELECT 1 FROM client.voice_note WHERE msg_key = %s", (note_key(channel, raw_id, msg.get("msg_id") or msg["media"]),)).fetchone():
             return []                                               # the provider sent it again: it is queued already
     idh = ident(channel, raw_id)
-    state, replies, effects = chat.step(get_state(c, channel, idh), msg)
+    if msg["kind"] not in ("text", "button", "location", "voice"):
+        return []                                                   # only the loop that hears notes speaks in other kinds (note_heard)
+    state, replies, effects = chat.step(get_state(c, channel, idh), msg, now=time.time())
     state, extra = apply(c, channel, raw_id, idh, state, effects)
     deleted = any(e["do"] == "delete" for e in effects)
     if not deleted:

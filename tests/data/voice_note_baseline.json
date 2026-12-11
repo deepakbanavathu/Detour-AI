@@ -66,23 +66,8 @@
    "road_m": 4
   },
   {
-   "feature_class": "ROAD",
-   "name": "Tank Bund Road",
-   "road_m": 4
-  },
-  {
    "feature_class": "LANDMARK",
    "name": "Cyber Towers",
-   "road_m": 5
-  },
-  {
-   "feature_class": "ROAD",
-   "name": "Inorbit Mall Road",
-   "road_m": 5
-  },
-  {
-   "feature_class": "ROAD",
-   "name": "Secunderabad Railway Station Road",
    "road_m": 5
   },
   {

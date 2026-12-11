@@ -4,8 +4,14 @@ Run: python -m app.voice_worker        (the compose 'voice' service does this)
 
 The webhook only queues a voice note (client.voice_note) and answers at once. This loop takes the oldest waiting
 note, fetches its recording into memory, checks it is a voice note of 30 seconds or less, has it turned into words,
-and records how that ended. The recording is never stored and the words are not kept here. It is a process of its
-own because the ingestion worker can be busy for minutes with a network rebuild, and a rider is waiting.
+reads the words for one kind of report and a place, and puts what it understood to the person as a question. It never
+makes a report: the person's Yes does, in the conversation. The recording is never stored and the words go no further
+than the reading; the row keeps how the note ended, in one word. It is a process of its own because the ingestion
+worker can be busy for minutes with a network rebuild, and a rider is waiting.
+
+How a note ends (client.voice_note.outcome). Understood: PLACE (asked "report it?"), PICK (two or three places offered),
+NO_PLACE, AREA, ROAD, NO_ROAD (each asked for a pin), NOT_THERE, UNKNOWN, MANY (told why nothing is reported). Not
+understood: NO_WORDS, TOO_LONG, NOT_A_NOTE, GONE, EXPIRED, OVER_LIMIT, SERVICE_DOWN.
 
 A note is worked on inside one transaction that holds its row locked (FOR UPDATE SKIP LOCKED), so a second copy of
 this loop takes the next note, never the same one, and a process that dies mid-note leaves the note waiting.
@@ -15,7 +21,8 @@ from __future__ import annotations
 import logging
 import time
 
-from .channels import chat, speech, telegram, whatsapp
+from . import gazetteer
+from .channels import chat, reports, speech, store, telegram, voice_note, whatsapp
 from .config import PII_KEY, VOICE_NOTES, check_secrets
 from .db import close_pool, conn, open_pool
 
@@ -33,8 +40,6 @@ NOTE_GONE = chat.text("I could not get that voice note any more. Send it again."
 NOTE_LATE = chat.text("Sorry, I could not listen to your voice note in time. Send it again, or send REPORT to report with the buttons.")
 NOTE_LIMIT = chat.text("You have reached today's limit for voice notes. Send REPORT to report with the buttons.")
 NOTE_NO_WORDS = chat.text("I could not make out any words in that voice note. Try again somewhere quieter, or send REPORT.")
-# Until the step that understands the words and asks "report it?" is built, a note that was heard ends here.
-NOTE_HEARD_ONLY = chat.text("I heard your voice note, but I cannot turn voice notes into reports yet. Send REPORT to report with the buttons.")
 
 _TAKE = """
 SELECT n.note_id, n.sub_id, n.channel, n.seconds, n.attempts,
@@ -50,17 +55,29 @@ FOR UPDATE OF n SKIP LOCKED
 """
 
 
-def heard(c, note: dict, texts: list[str]) -> tuple[str, dict]:
-    """What to do with the words of a note. -> (how it ended, the reply). The words go no further than this call."""
+def heard(c, note: dict, texts: list[str]) -> tuple[str, list[dict]]:
+    """What to do with the words of a note. -> (how it ended, the replies). The words go no further than this call:
+    the conversation is given the kind, and each place by the index's own name and point."""
     if not any(t.strip() for t in texts):
-        return "NO_WORDS", NOTE_NO_WORDS
-    return "HEARD", NOTE_HEARD_ONLY
+        return "NO_WORDS", [NOTE_NO_WORDS]
+    u = voice_note.understand(texts, lambda phrase: gazetteer.suggest(c, phrase))
+    why, places = u.why, []
+    if why in ("PLACE", "PICK"):                                # only a place a report can be put on is offered
+        for p in u.places:
+            road = reports.road_near(c, p["lat"], p["lng"], voice_note.NAMED_SNAP_M)
+            if road:
+                places.append({"name": p["name"], "lat": p["lat"], "lng": p["lng"], "road": road["name"]})
+        why = "NO_ROAD" if not places else "PLACE" if len(places) == 1 else "PICK"
+    if why in ("AREA", "ROAD", "NO_ROAD"):
+        places = [{"name": u.places[0]["name"]}]                # named in the question; the pin says where
+    replies = store.note_heard(c, note["channel"], note["chan_id"], {"note": note["note_id"], "why": why, "note_kind": u.kind, "places": places})
+    return why, replies
 
 
-def _hear(c, note: dict) -> tuple[str | None, dict | None, float | None]:
-    """One try at one note. -> (how it ended, the reply, its measured length); (None, None, None) = worth another try."""
+def _hear(c, note: dict) -> tuple[str | None, list[dict] | None, float | None]:
+    """One try at one note. -> (how it ended, the replies, its measured length); (None, None, None) = worth another try."""
     if note["age_s"] > EXPIRE_AFTER_S:
-        return "EXPIRED", NOTE_LATE, None
+        return "EXPIRED", [NOTE_LATE], None
     today = c.execute(
         """
         SELECT count(*) AS n FROM client.voice_note
@@ -69,36 +86,37 @@ def _hear(c, note: dict) -> tuple[str | None, dict | None, float | None]:
         """,
         (note["sub_id"], note["note_id"])).fetchone()["n"]              # the same 20 hours as the report limit; refused notes do not count
     if today >= NOTES_PER_DAY:
-        return "OVER_LIMIT", NOTE_LIMIT, None
+        return "OVER_LIMIT", [NOTE_LIMIT], None
 
     fetch = whatsapp.fetch_media if note["channel"] == "WHATSAPP" else telegram.fetch_file
     data, why = fetch(note["media"], speech.MAX_NOTE_BYTES)
     if why == "TOO_BIG":
-        return "TOO_LONG", chat.NOTE_TOO_LONG, None
+        return "TOO_LONG", [chat.NOTE_TOO_LONG], None
     if why == "GONE":
-        return "GONE", NOTE_GONE, None
+        return "GONE", [NOTE_GONE], None
     if data is None:
         log.warning("voice note %s: fetch failed (%s)", note["note_id"], why)
         return None, None, None
     seconds = speech.ogg_seconds(data)
     if seconds is None:                                         # not the recording a chat app makes: a sound file sent as a note
-        return "NOT_A_NOTE", chat.NOTE_NOT_RECORDED, None
+        return "NOT_A_NOTE", [chat.NOTE_NOT_RECORDED], None
     if seconds > chat.MAX_NOTE_S:
-        return "TOO_LONG", chat.NOTE_TOO_LONG, seconds
+        return "TOO_LONG", [chat.NOTE_TOO_LONG], seconds
     texts, err = speech.transcribe(data)
     del data
     if texts is None:
         log.warning("voice note %s: the speech service failed (%s)", note["note_id"], err)
         return None, None, seconds
-    outcome, reply = heard(c, note, texts)
-    return outcome, reply, seconds
+    outcome, replies = heard(c, note, texts)
+    return outcome, replies, seconds
 
 
-def _say(note: dict, reply: dict) -> None:
+def _say(note: dict, replies: list[dict]) -> None:
     send, render = (whatsapp.send, whatsapp.render) if note["channel"] == "WHATSAPP" else (telegram.send, telegram.render)
-    _, err = send(render(reply, note["chan_id"]))
-    if err:
-        log.warning("voice note %s: the reply was not sent (%s)", note["note_id"], err)
+    for reply in replies:
+        _, err = send(render(reply, note["chan_id"]))
+        if err:
+            log.warning("voice note %s: the reply was not sent (%s)", note["note_id"], err)
 
 
 def hear_one(c) -> str | None:
@@ -108,13 +126,13 @@ def hear_one(c) -> str | None:
         c.rollback()
         return None
     try:
-        outcome, reply, seconds = _hear(c, note)
+        outcome, replies, seconds = _hear(c, note)
     except Exception:                                           # a note that breaks the loop counts as a failed try, so it cannot block the queue for ever
         c.rollback()
         log.exception("voice note %s failed", note["note_id"])
-        outcome, reply, seconds = None, None, None
+        outcome, replies, seconds = None, None, None
     if outcome is None and note["attempts"] + 1 >= MAX_TRIES:
-        outcome, reply = "SERVICE_DOWN", chat.NOTE_CANNOT_LISTEN
+        outcome, replies = "SERVICE_DOWN", [chat.NOTE_CANNOT_LISTEN]
     if outcome is None:
         c.execute("UPDATE client.voice_note SET attempts = attempts + 1 WHERE note_id = %s", (note["note_id"],))
         c.commit()
@@ -127,9 +145,9 @@ def hear_one(c) -> str | None:
         WHERE note_id = %s
         """,
         (outcome, None if seconds is None else round(seconds), 1 if outcome == "SERVICE_DOWN" else 0, note["note_id"]))
-    c.commit()                                                  # recorded before the reply goes: a reply that fails must not make the note be heard twice
+    c.commit()                                                  # recorded, with the question it opened, before the reply goes: a reply that fails must not make the note be heard twice
     log.info("voice note %s: %s", note["note_id"], outcome)
-    _say(note, reply)
+    _say(note, replies)
     return outcome
 
 

@@ -1,11 +1,13 @@
 """Voice notes in the chat against a real database: the queued row, the switch, a redelivery, the one-time question
-and DELETE; the loop that hears a queued note, with stand-ins for the fetch and the speech service; and what a note
-says, read against the real place index and held to a recorded floor (tests/data/voice_note_baseline.json; raise it
+and DELETE; the loop that hears a queued note, with stand-ins for the fetch and the speech service; the question it
+asks and the report the person's Yes makes, on the real place index and road network; and what a note says, read
+against the real place index and held to a recorded floor (tests/data/voice_note_baseline.json; raise it
 with `python scripts/voice_note_score.py --write-baseline` when the reading gets better).
 
-Runs only when DETOUR_DB points at a database with a road network imported and migration 025 applied:
+Runs only when DETOUR_DB points at a database with a road network imported and migrations 025 and 026 applied:
   DETOUR_DB=postgresql://detour:detour@127.0.0.1:5432/akrid_detourai python -m pytest -m db tests/integration/test_voice_note_db.py
-It creates throwaway Telegram subscribers and removes everything it made. The floor tests only read.
+It creates throwaway Telegram subscribers and removes everything it made, reports and their zones included. The floor
+tests only read.
 """
 import importlib
 import json
@@ -16,7 +18,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from conftest import forget, long_road, onboard
+from conftest import forget, long_road, onboard, ridden_stretch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 import voice_note_score as vs  # noqa: E402
@@ -175,7 +177,7 @@ def stand(db, monkeypatch):
     db.rollback()
     if waiting:
         pytest.skip("other voice notes are waiting in this database; the loop would take them")
-    box = SimpleNamespace(fetched=[], heard=[], sent=[], audio=(ogg(7, SOUND), None), words=(["water logging near Charminar", WORDS], None))
+    box = SimpleNamespace(fetched=[], heard=[], sent=[], audio=(ogg(7, SOUND), None), words=(["Water on the road here.", WORDS], None))
 
     def fetch(media, max_bytes):
         box.fetched.append(media)
@@ -218,7 +220,7 @@ def no_files(monkeypatch):
     monkeypatch.setattr(os, "open", guarded_os)
 
 
-def put(c, sub: int, status: str = "DONE", outcome: str | None = "HEARD", made_s_ago: int = 0, done_s_ago: int | None = 0) -> int:
+def put(c, sub: int, status: str = "DONE", outcome: str | None = "NO_PLACE", made_s_ago: int = 0, done_s_ago: int | None = 0) -> int:
     """A voice note row written directly, as if it had come and ended some time ago."""
     r = c.execute(
         """
@@ -250,12 +252,14 @@ def test_a_queued_note_is_heard_answered_and_nothing_of_it_is_kept(db, switch, s
         store.handle_inbound(c, "TELEGRAM", user, note("800", seconds=None))
         (row,) = rows(c, sub)
 
-        assert voice_worker.hear_one(c) == "HEARD"
+        assert voice_worker.hear_one(c) == "NO_PLACE"                                         # heard: a kind, and no place in "here"
         after = one(c, row["note_id"])
-        assert (after["status"], after["outcome"], after["media_enc"], after["seconds"], after["attempts"]) == ("DONE", "HEARD", None, 7, 0)
+        assert (after["status"], after["outcome"], after["media_enc"], after["seconds"], after["attempts"]) == ("DONE", "NO_PLACE", None, 7, 0)
         assert after["done_at"] is not None
         assert stand.fetched == [MEDIA] and stand.heard == [ogg(7, SOUND)]                    # fetched by the id that was stored encrypted
-        assert stand.sent == [{"chat_id": user, "text": voice_worker.NOTE_HEARD_ONLY["text"], "disable_web_page_preview": True, "reply_markup": {"remove_keyboard": True}}]
+        assert stand.sent == [{"chat_id": user, "text": "Water on the road, but I did not catch where. Share the exact spot as a location pin, once you are stopped safely. Send CANCEL to go back.",
+                               "disable_web_page_preview": True,
+                               "reply_markup": {"keyboard": [[{"text": "Share a location", "request_location": True}]], "resize_keyboard": True, "one_time_keyboard": True}}]
 
         # neither the sound nor the words are anywhere in what is kept about this person
         kept = c.execute(
@@ -265,8 +269,9 @@ def test_a_queued_note_is_heard_answered_and_nothing_of_it_is_kept(db, switch, s
                 || (SELECT row_to_json(t)::text FROM client.chat_state t WHERE t.channel = 'TELEGRAM' AND t.channel_id_hmac = %(idh)s) AS j
             """, {"sub": sub, "idh": store.ident("TELEGRAM", user)}).fetchone()["j"]
         assert kept and "note_id" in kept and "consent_text_version" in kept and '"step"' in kept      # all three rows were read
-        for trace in (SOUND.decode(), SOUND.hex(), WORDS, WORDS.encode().hex(), "Charminar", MEDIA):
+        for trace in (SOUND.decode(), SOUND.hex(), WORDS, WORDS.encode().hex(), "on the road here", MEDIA):
             assert trace not in kept
+        assert '"step":"NOTE_PIN"' in kept.replace(" ", "") and '"kind":"WATER"' in kept.replace(" ", "")      # what is held until the answer: the kind
 
         assert voice_worker.hear_one(c) is None and voice_worker.tick(c) == 0                # nothing waits; nothing is heard twice
         assert len(stand.heard) == 1 and len(stand.sent) == 1
@@ -285,7 +290,7 @@ def test_a_recording_that_cannot_be_used_ends_in_its_own_words_and_is_never_sent
     try:
         sub = onboard(c, user, pts[0], pts[-1])
         cases = [((ogg(31), None), "TOO_LONG", chat.NOTE_TOO_LONG, 31),                      # WhatsApp states no length: it is measured here
-                 ((ogg(30), None), "HEARD", voice_worker.NOTE_HEARD_ONLY, 30),
+                 ((ogg(30), None), "NO_PLACE", chat.note_question("NOTE_PIN", {"kind": "WATER", "why": "NO_PLACE"}), 30),
                  ((b"ID3\x04\x00" + b"x" * 80, None), "NOT_A_NOTE", chat.NOTE_NOT_RECORDED, None),
                  ((None, "TOO_BIG"), "TOO_LONG", chat.NOTE_TOO_LONG, None),
                  ((None, "GONE"), "GONE", voice_worker.NOTE_GONE, None)]
@@ -297,7 +302,7 @@ def test_a_recording_that_cannot_be_used_ends_in_its_own_words_and_is_never_sent
             last = rows(c, sub)[-1]
             assert (last["status"], last["outcome"], last["seconds"], last["media_enc"]) == ("DONE", outcome, seconds, None)
             assert stand.sent[-1]["chat_id"] == user and stand.sent[-1]["text"] == reply["text"]
-            assert len(stand.heard) == heard_before + (1 if outcome == "HEARD" else 0)
+            assert len(stand.heard) == heard_before + (1 if outcome == "NO_PLACE" else 0)
         assert len(stand.sent) == len(cases)
 
         stand.audio, stand.words = (ogg(4), None), ([" ", ""], None)                         # the service heard no words
@@ -364,7 +369,7 @@ def test_a_note_left_too_long_and_the_eleventh_of_the_day_are_refused_before_any
         put(c, sub, outcome="OVER_LIMIT")                                                     # a refused note does not use up the day
         put(c, sub, made_s_ago=21 * 3600, done_s_ago=21 * 3600)                              # nor does yesterday's
         store.handle_inbound(c, "TELEGRAM", user, note("841"))
-        assert voice_worker.hear_one(c) == "HEARD"                                            # the tenth
+        assert voice_worker.hear_one(c) == "NO_PLACE"                                         # the tenth is heard
         store.handle_inbound(c, "TELEGRAM", user, note("842"))
         assert voice_worker.hear_one(c) == "OVER_LIMIT"                                       # the eleventh
         assert stand.sent[-1]["text"] == voice_worker.NOTE_LIMIT["text"] and len(stand.fetched) == 1
@@ -421,7 +426,7 @@ def test_a_note_nobody_took_makes_the_next_one_be_told_and_hearing_it_opens_the_
         monkeypatch.setattr(store, "NOTE_WAIT_S", 0)                                          # as if that note had waited its minute: nobody is listening
         assert store.handle_inbound(c, "TELEGRAM", user, note("861")) == [chat.NOTE_CANNOT_LISTEN]
         assert len(rows(c, sub)) == 1
-        assert voice_worker.hear_one(c) == "HEARD"                                            # the loop is back and takes the waiting note
+        assert voice_worker.hear_one(c) == "NO_PLACE"                                         # the loop is back and takes the waiting note
         assert store.handle_inbound(c, "TELEGRAM", user, note("862")) == [chat.NOTE_TAKEN]
         assert len(rows(c, sub)) == 2
     finally:
@@ -502,8 +507,310 @@ def test_named_places_lie_within_the_snap_distance_as_often_as_when_it_was_chose
     base = json.loads(vs.BASELINE.read_text(encoding="utf-8"))
     assert vn.NAMED_SNAP_M == base["named_snap_m"]                  # the constant and the table it was chosen from move together
     then = [p for p in base["road_m"] if p["road_m"] is not None and p["road_m"] <= vn.NAMED_SNAP_M]
-    assert len(then) == 13 and len(base["road_m"]) == 15            # a park and a lake have their point far from any road: they get "send a pin"
+    assert len(then) == 10 and len(base["road_m"]) == 12            # a park and a lake have their point far from any road: they get "send a pin"
     c = db
     now = vs.road_distances(c, sheet())
     c.rollback()
     assert sum(1 for p in now if p["road_m"] is not None and p["road_m"] <= vn.NAMED_SNAP_M) >= len(then)
+
+
+# ---------------------------------------------------------------- from a heard note to a report: ask, then the person's Yes
+# The sentences are what a speech service would hand over; the place index, the road network and the report are real.
+
+@pytest.fixture
+def city(db):
+    """These tests name places in Hyderabad."""
+    c = db
+    c.rollback()
+    here = c.execute("SELECT EXISTS (SELECT 1 FROM geo.gazetteer WHERE canonical = 'Tolichowki Flyover') AND "
+                     "EXISTS (SELECT 1 FROM geo.gazetteer WHERE canonical = 'Outer Ring Road' AND feature_class = 'ROAD') AS yes").fetchone()["yes"]
+    c.rollback()
+    if not here:
+        pytest.skip("this place index is not Hyderabad's, or is empty")
+
+
+def say(c, stand, user: str, sentence: str, msg_id: str) -> tuple[str | None, list[dict]]:
+    """The person sends a voice note and the loop hears it as `sentence`. -> (how the note ended, what the loop sent)."""
+    from app import voice_worker
+    from app.channels import store
+    stand.words = ([sentence], None)
+    store.handle_inbound(c, "TELEGRAM", user, note(msg_id, media=MEDIA + msg_id))
+    before = len(stand.sent)
+    return voice_worker.hear_one(c), stand.sent[before:]
+
+
+def tap(c, user: str, sent: dict, title: str) -> list[dict]:
+    """Press the button with this title under a message the loop sent."""
+    from app.channels import store
+    (data,) = [b[0]["callback_data"] for b in sent["reply_markup"]["inline_keyboard"] if b[0]["text"] == title]
+    return store.handle_inbound(c, "TELEGRAM", user, {"kind": "button", "id": data})
+
+
+def talk(c, user: str) -> dict:
+    from app.channels import store
+    r = c.execute("SELECT step, data, data::text AS raw FROM client.chat_state WHERE channel = 'TELEGRAM' AND channel_id_hmac = %s", (store.ident("TELEGRAM", user),)).fetchone()
+    c.commit()
+    return r
+
+
+def made(c, sub: int) -> list[dict]:
+    """The reports this person made, each with how far it lies from the nearest road."""
+    r = c.execute(
+        """
+        SELECT r.kind, r.via, r.zone_id, ST_Y(r.geom) AS lat, ST_X(r.geom) AS lng,
+               (SELECT min(ST_Distance(e.geom::geography, r.geom::geography)) FROM net.edge e WHERE e.geom && ST_Expand(r.geom, 0.001)) AS road_m
+        FROM client.report r WHERE r.sub_id = %s ORDER BY r.report_id
+        """, (sub,)).fetchall()
+    c.commit()
+    return r
+
+
+def away(c, sub: int) -> list[int]:
+    c.rollback()
+    return [r["zone_id"] for r in c.execute("SELECT DISTINCT zone_id FROM client.report WHERE sub_id = %s AND zone_id IS NOT NULL", (sub,)).fetchall()]
+
+
+def metres(c, a: tuple[float, float], b: tuple[float, float]) -> float:
+    m = c.execute("SELECT ST_Distance(ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography, ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography) AS m",
+                  (a[1], a[0], b[1], b[0])).fetchone()["m"]
+    c.commit()
+    return float(m)
+
+
+def test_yes_to_the_question_makes_one_report_at_the_named_place_and_what_was_understood_is_gone(db, switch, stand, city):
+    c = db
+    from app.channels import chat, store, voice_note
+
+    _, pts = long_road(c)
+    user = "pytest-note-" + uuid.uuid4().hex[:8]
+    switch(True)
+    sub = None
+    try:
+        sub = onboard(c, user, pts[0], pts[-1])
+        outcome, sent = say(c, stand, user, "water at Tolichowki flyover", "900")
+        assert outcome == "PLACE" and [m["text"] for m in sent] == ["Water on the road at Tolichowki Flyover. Report it?"]
+        assert [b[0]["text"] for b in sent[0]["reply_markup"]["inline_keyboard"]] == ["Yes, report it", "No"]
+        asked = talk(c, user)
+        assert asked["step"] == "NOTE_CONFIRM" and made(c, sub) == []                         # asked, and nothing reported yet
+        place = asked["data"]["note"]["places"][0]
+        assert place["name"] == "Tolichowki Flyover" and "water at" not in asked["raw"]      # the index's name and point are held, not what was said
+
+        replies = tap(c, user, sent[0], "Yes, report it")
+        assert len(replies) == 1 and ("Noted on " in replies[0]["text"] or "matches a report already on " in replies[0]["text"])
+        (report,) = made(c, sub)
+        assert (report["kind"], report["via"]) == ("WATER", "NOTE") and report["zone_id"] is not None
+        assert report["road_m"] < 1.0                                                         # on a road,
+        assert metres(c, (report["lat"], report["lng"]), (place["lat"], place["lng"])) <= voice_note.NAMED_SNAP_M      # the one nearest the place
+        after = talk(c, user)
+        assert after["step"] == "DONE" and "note" not in after["data"] and "Tolichowki" not in after["raw"]
+
+        assert tap(c, user, sent[0], "Yes, report it") == [chat.NOTE_CLOSED]                  # the same button again
+        assert store.handle_inbound(c, "TELEGRAM", user, {"kind": "text", "text": "yes"})[0]["text"].startswith("You are set")
+        assert len(made(c, sub)) == 1
+    finally:
+        forget(c, [user], away(c, sub) if sub else [])
+
+
+def test_no_cancel_a_late_yes_and_delete_make_no_report(db, switch, stand, city):
+    c = db
+    from app.channels import chat, store
+
+    _, pts = long_road(c)
+    user = "pytest-note-" + uuid.uuid4().hex[:8]
+    switch(True)
+    sub = None
+    try:
+        sub = onboard(c, user, pts[0], pts[-1])
+        idh = store.ident("TELEGRAM", user)
+        last = c.execute("SELECT COALESCE(max(report_id), 0) AS n FROM client.report").fetchone()["n"]
+
+        _, sent = say(c, stand, user, "water at Tolichowki flyover", "910")
+        assert tap(c, user, sent[0], "No") == [chat.NOTE_NOTHING] and talk(c, user)["step"] == "DONE"
+
+        _, sent = say(c, stand, user, "water at Tolichowki flyover", "911")
+        assert store.handle_inbound(c, "TELEGRAM", user, {"kind": "text", "text": "CANCEL"}) == [chat.NOTE_NOTHING]
+        assert c.execute("SELECT stopped_at FROM client.subscriber WHERE sub_id = %s", (sub,)).fetchone()["stopped_at"] is None      # CANCEL ended the question, not the alerts
+        assert tap(c, user, sent[0], "Yes, report it") == [chat.NOTE_CLOSED]                  # Yes after CANCEL
+
+        _, sent = say(c, stand, user, "water at Tolichowki flyover", "912")
+        c.execute("UPDATE client.chat_state SET data = jsonb_set(data, '{note,at}', to_jsonb(extract(epoch FROM now()) - %s)) WHERE channel = 'TELEGRAM' AND channel_id_hmac = %s",
+                  (chat.NOTE_ANSWER_S + 1, idh))
+        c.commit()
+        assert tap(c, user, sent[0], "Yes, report it") == [chat.NOTE_CLOSED]                  # the question was left unanswered too long
+        after = talk(c, user)
+        assert after["step"] == "DONE" and "Tolichowki" not in after["raw"]
+        assert made(c, sub) == []
+
+        _, sent = say(c, stand, user, "water at Tolichowki flyover", "913")
+        assert "Erased" in store.handle_inbound(c, "TELEGRAM", user, {"kind": "text", "text": "DELETE"})[0]["text"]
+        assert tap(c, user, sent[0], "Yes, report it") == [chat.NOTE_CLOSED]                  # nothing is left to report from
+        assert c.execute("SELECT count(*) AS n FROM client.report WHERE report_id > %s", (last,)).fetchone()["n"] == 0      # a report outlives DELETE, so none was made at all
+        assert talk(c, user)["step"] == "NEW"
+    finally:
+        forget(c, [user], away(c, sub) if sub else [])
+
+
+def test_a_second_note_replaces_the_question_and_only_its_own_yes_reports(db, switch, stand, city):
+    c = db
+    from app.channels import chat
+
+    _, pts = long_road(c)
+    user = "pytest-note-" + uuid.uuid4().hex[:8]
+    switch(True)
+    sub = None
+    try:
+        sub = onboard(c, user, pts[0], pts[-1])
+        _, first = say(c, stand, user, "water at Tolichowki flyover", "920")
+        outcome, second = say(c, stand, user, "accident at Paradise signal", "921")
+        assert outcome == "PLACE" and second[0]["text"] == "Accident at Paradise. Report it?"
+        replies = tap(c, user, first[0], "Yes, report it")                                    # Yes under the first question
+        assert replies[0] == chat.NOTE_CLOSED and replies[1]["text"] == "Accident at Paradise. Report it?" and made(c, sub) == []
+        tap(c, user, second[0], "Yes, report it")
+        (report,) = made(c, sub)
+        assert (report["kind"], report["via"]) == ("ACCIDENT", "NOTE")
+        assert all(r["outcome"] == "PLACE" and r["media_enc"] is None for r in rows(c, sub))
+    finally:
+        forget(c, [user], away(c, sub) if sub else [])
+
+
+@pytest.mark.parametrize("words, count, pick", [
+    ("accident near secundrabad station", 2, 2),                # two places the index holds for the station
+    ("accident near hitec city metro", 3, 3)])                  # three: two places called HITEC City, told apart by road, and the flyover
+def test_one_of_the_places_offered_is_picked_and_is_still_confirmed(db, switch, stand, city, words, count, pick):
+    c = db
+    from app.channels import store
+
+    _, pts = long_road(c)
+    user = "pytest-note-" + uuid.uuid4().hex[:8]
+    switch(True)
+    sub = None
+    try:
+        sub = onboard(c, user, pts[0], pts[-1])
+        outcome, sent = say(c, stand, user, words, "930")
+        offered = (talk(c, user)["data"].get("note") or {}).get("places") or []
+        if outcome != "PICK" or len(offered) != count:
+            pytest.skip(f"this place index no longer offers {count} places for {words!r} (it came to {outcome}, {len(offered)})")
+        lines = sent[0]["text"].split("\n")
+        assert lines[0] == "Accident. Which place do you mean?" and lines[-1] == "Send CANCEL if it is none of these."
+        assert [b[0]["text"] for b in sent[0]["reply_markup"]["inline_keyboard"]] == [str(i) for i in range(1, count + 1)]
+        assert all(line.startswith(f"{i}. {p['name']}") for i, (line, p) in enumerate(zip(lines[1:-1], offered), 1))
+        assert len({line.split(". ", 1)[1].lower() for line in lines[1:-1]}) == count          # no two lines read the same
+
+        chosen = offered[pick - 1]
+        question = tap(c, user, sent[0], str(pick))
+        assert question[0]["text"] == f"Accident at {chosen['name']}. Report it?" and made(c, sub) == []            # picked, and still asked
+        assert talk(c, user)["step"] == "NOTE_CONFIRM"
+        store.handle_inbound(c, "TELEGRAM", user, {"kind": "text", "text": "yes"})
+        (report,) = made(c, sub)
+        assert (report["kind"], report["via"]) == ("ACCIDENT", "NOTE")
+        assert metres(c, (report["lat"], report["lng"]), (chosen["lat"], chosen["lng"])) <= 150.0
+    finally:
+        forget(c, [user], away(c, sub) if sub else [])
+
+
+def test_no_place_an_area_and_a_road_ask_for_the_pin_and_the_pin_makes_the_report(db, switch, stand, city):
+    """A road is named and never placed by its name: "ORR" and "Tank Bund" get the pin question, and the report is put
+    where the person's pin is."""
+    c = db
+    from app.channels import reports, store
+
+    _, pts = long_road(c)
+    user = "pytest-note-" + uuid.uuid4().hex[:8]
+    switch(True)
+    sub = None
+    try:
+        sub = onboard(c, user, pts[0], pts[-1])
+        _, spot = ridden_stretch(pts[0], pts[-1])
+        cases = [("Water on the road here.", "NO_PLACE", "Water on the road, but I did not catch where. Share the exact spot as a location pin"),
+                 ("accident kukatpally lo", "AREA", "Accident in Kukatpally. That is a whole area. Share the exact spot as a location pin"),
+                 ("There is a barricade on Tank Bund.", "ROAD", "Road closed on Tank Bund Road. A road is too long to mark from its name. Share the exact spot"),
+                 ("accident on ORR", "ROAD", "Accident on Outer Ring Road. A road is too long to mark from its name. Share the exact spot")]
+        for k, (sentence, why, starts) in enumerate(cases):
+            outcome, sent = say(c, stand, user, sentence, f"94{k}")
+            assert outcome == why and sent[0]["text"].startswith(starts), sentence
+            assert sent[0]["reply_markup"]["keyboard"][0][0]["request_location"] is True and "inline_keyboard" not in sent[0]["reply_markup"]
+            asked = talk(c, user)
+            assert asked["step"] == "NOTE_PIN" and '"lat"' not in asked["raw"]               # no point is held for an area or a road
+            assert store.handle_inbound(c, "TELEGRAM", user, {"kind": "text", "text": "yes"})[0]["text"].startswith(starts)     # Yes is not a pin
+            assert made(c, sub) == []
+
+        replies = store.handle_inbound(c, "TELEGRAM", user, {"kind": "location", "lat": spot["lat"], "lng": spot["lng"]})      # the pin for the last question
+        assert "Noted on " in replies[0]["text"] or "matches a report already on " in replies[0]["text"]
+        (report,) = made(c, sub)
+        assert (report["kind"], report["via"]) == ("ACCIDENT", "CHAT")                        # a pinned report like any other
+        assert metres(c, (report["lat"], report["lng"]), (spot["lat"], spot["lng"])) <= reports.SNAP_M      # where the person is: the road's own point was never held
+        assert talk(c, user)["step"] == "DONE"
+    finally:
+        forget(c, [user], away(c, sub) if sub else [])
+
+
+def test_a_named_place_with_no_road_close_enough_asks_for_the_pin(db, switch, stand, city):
+    c = db
+    from app.channels import reports, voice_note
+
+    _, pts = long_road(c)
+    user = "pytest-note-" + uuid.uuid4().hex[:8]
+    switch(True)
+    sub = None
+    try:
+        sub = onboard(c, user, pts[0], pts[-1])
+        lake = c.execute("SELECT ST_Y(ST_Centroid(geom)) AS lat, ST_X(ST_Centroid(geom)) AS lng FROM geo.gazetteer WHERE canonical = 'Hussain Sagar' AND feature_class = 'LANDMARK' LIMIT 1").fetchone()
+        c.commit()
+        if lake is None or reports.road_near(c, lake["lat"], lake["lng"], voice_note.NAMED_SNAP_M) is not None:
+            pytest.skip("Hussain Sagar is not in this index with its point out on the water")
+        outcome, sent = say(c, stand, user, "water near Hussain Sagar", "950")
+        assert outcome == "NO_ROAD" and sent[0]["text"].startswith("Water on the road at Hussain Sagar, but I cannot place that on a road. Share the exact spot")
+        assert talk(c, user)["step"] == "NOTE_PIN" and made(c, sub) == []
+        assert reports.create(c, sub, "WATER", lake["lat"], lake["lng"], via="NOTE", snap_m=voice_note.NAMED_SNAP_M) == {"ok": False, "reason": "no_road"}
+        c.rollback()
+    finally:
+        forget(c, [user], away(c, sub) if sub else [])
+
+
+def test_the_daily_limit_holds_for_a_report_made_from_a_note(db, switch, stand, city):
+    c = db
+    from app.config import REPORTS_PER_DAY
+
+    _, pts = long_road(c)
+    user = "pytest-note-" + uuid.uuid4().hex[:8]
+    switch(True)
+    sub = None
+    try:
+        sub = onboard(c, user, pts[0], pts[-1])
+        for _ in range(REPORTS_PER_DAY):
+            c.execute("INSERT INTO client.report (sub_id, kind, geom) VALUES (%s, 'WATER', ST_SetSRID(ST_MakePoint(%s, %s), 4326))", (sub, pts[0]["lng"], pts[0]["lat"]))
+        c.commit()
+        _, sent = say(c, stand, user, "water at Tolichowki flyover", "960")
+        replies = tap(c, user, sent[0], "Yes, report it")
+        assert replies[0]["text"].startswith("You have reached today's limit for reports.")
+        assert len(made(c, sub)) == REPORTS_PER_DAY and all(r["via"] is None for r in made(c, sub))
+        assert talk(c, user)["step"] == "DONE"
+    finally:
+        c.rollback()
+        c.execute("DELETE FROM client.report WHERE sub_id = %s AND zone_id IS NULL", (sub,))      # the rows this test wrote itself; a report outlives its subscriber
+        c.commit()
+        forget(c, [user], away(c, sub) if sub else [])
+
+
+def test_a_note_that_says_it_is_gone_or_names_nothing_to_report_is_answered_and_reports_nothing(db, switch, stand, city):
+    c = db
+    from app.channels import chat, store
+
+    _, pts = long_road(c)
+    user = "pytest-note-" + uuid.uuid4().hex[:8]
+    switch(True)
+    sub = None
+    try:
+        sub = onboard(c, user, pts[0], pts[-1])
+        for k, (sentence, why, reply) in enumerate([("Tank Bund is not closed now.", "NOT_THERE", chat.NOTE_NOT_THERE), ("చార్మినార్ దగ్గర నీళ్లు లేవు.", "NOT_THERE", chat.NOTE_NOT_THERE),
+                                                    ("I am near Charminar.", "UNKNOWN", chat.NOTE_UNKNOWN),
+                                                    ("accident and water logging near Charminar", "MANY", chat.NOTE_MANY)]):
+            outcome, sent = say(c, stand, user, sentence, f"97{k}")
+            assert outcome == why and [m["text"] for m in sent] == [reply["text"]], sentence
+            assert talk(c, user)["step"] == "DONE" and rows(c, sub)[-1]["outcome"] == why
+        # what the loop tells the conversation can never come from a person: sent in through a channel, it is dropped
+        forged = {"kind": "note_read", "note": 1, "why": "PLACE", "note_kind": "WATER", "places": [{"name": "Anywhere", "lat": pts[0]["lat"], "lng": pts[0]["lng"]}]}
+        assert store.handle_inbound(c, "TELEGRAM", user, forged) == [] and talk(c, user)["step"] == "DONE"
+        assert made(c, sub) == []
+    finally:
+        forget(c, [user], away(c, sub) if sub else [])

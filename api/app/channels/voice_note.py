@@ -9,7 +9,8 @@ Charminar", "Charminar daggara", "Charminar ke paas", so the words on the place 
 A name is taken only when the index holds it: as a place's whole name, as a short or other-script form of one, or
 spelt closely enough; and only when it is all that was said there, apart from everyday words such as "signal" or
 "bus stop". A name that more than three places share says nothing about where. On anything weaker the answer is
-"no place", and the person is asked for a pin.
+"no place", and the person is asked for a pin. A road ("Tank Bund", "ORR") is named and still not placed: its point in
+the index is the middle of its length, which can be kilometres from what the person saw, so the pin is asked for.
 
 The joining, filler and road words below are a draft (plan decision N11): they wait for the Telugu and Hindi speakers.
 """
@@ -68,9 +69,10 @@ NAME_LEAD = 0.08               # when too many places answer, those whose own na
 MAX_WORDS = 6                  # words of the longest stretch tried as one name
 MAX_LOOKUPS = 40               # questions one note may put to the place index; a note with many "near ..." ends in "send a pin", not in a slow answer
 MIN_START = 4                  # letters before "a place's name starts with what was said" counts
-# How far a named place's point may lie from a road, for the report made from it. Measured on the 15 places the sheet's
-# sentences come to (tests/data/voice_note_baseline.json, road_m): 13 lie within 98 m, the next is a park at 445 m and
-# then a lake at 985 m. 150 m takes the 13 with room to spare; a park's or a lake's middle gets "send a pin".
+# How far a named place's point may lie from a road, for the report made from it. Measured on the 12 places the sheet's
+# sentences come to (tests/data/voice_note_baseline.json, road_m; roads are not among them, a road is never placed by
+# its name): 10 lie within 98 m, the next is a park at 445 m and then a lake at 985 m. 150 m takes the 10 with room to
+# spare; a park's or a lake's middle gets "send a pin".
 NAMED_SNAP_M = 150.0
 
 Suggest = Callable[[str], list[dict]]
@@ -79,7 +81,8 @@ Suggest = Callable[[str], list[dict]]
 @dataclass(frozen=True)
 class Understood:
     """why: PLACE one place was named; PICK two or three could be meant; NO_PLACE a kind and no place the index can point to;
-    AREA a whole area was named; NOT_THERE the thing is gone; UNKNOWN no approved word; MANY more than one kind."""
+    AREA a whole area was named; ROAD a road was named (places holds it, for its name only: a road is not a point);
+    NOT_THERE the thing is gone; UNKNOWN no approved word; MANY more than one kind."""
     why: str
     kind: str | None = None
     places: tuple[dict, ...] = ()          # each: gaz_id, name, feature_class, lat, lng
@@ -154,48 +157,76 @@ def _metres(a: dict, b: dict) -> float:
     return math.hypot((b["lat"] - a["lat"]) * 110540.0, (b["lng"] - a["lng"]) * 111320.0 * math.cos(math.radians((a["lat"] + b["lat"]) / 2)))
 
 
-def _named(phrase: str, rows: list[dict], whole_marked_run: bool) -> list[dict]:
-    """The rows that count as "the index holds this name", strongest reading first; [] when none does."""
-    for strong in (lambda r: int(r["rank"]) == 0,                                   # a place's own whole name
-                   lambda r: float(r["score"]) >= 0.999,                            # a short form or another script's form of one
-                   lambda r: float(r["score"]) >= CLOSE_SPELLING,                   # spelt closely enough
-                   lambda r: whole_marked_run and len(phrase.replace(" ", "")) >= MIN_START and int(r["rank"]) == 1):   # all the rider said after "near", and a name starts with it
-        got = [r for r in rows if strong(r)]
-        if got:
-            return got
-    return []
+def _tiers(phrase: str, rows: list[dict], whole_marked_run: bool) -> list[list[dict]]:
+    """The rows that count as "the index holds this name", one list per reading, strongest reading first."""
+    readings = (lambda r: int(r["rank"]) == 0,                                      # a place's own whole name
+                lambda r: float(r["score"]) >= 0.999,                               # a short form or another script's form of one
+                lambda r: float(r["score"]) >= CLOSE_SPELLING,                      # spelt closely enough
+                lambda r: whole_marked_run and len(phrase.replace(" ", "")) >= MIN_START and int(r["rank"]) == 1)   # all the rider said after "near", and a name starts with it
+    return [got for got in ([r for r in rows if strong(r)] for strong in readings) if got]
+
+
+def _as_place(r: dict) -> dict:
+    return {"gaz_id": int(r["gaz_id"]), "name": r["canonical"], "feature_class": r["feature_class"], "lat": float(r["clat"]), "lng": float(r["clng"])}
+
+
+def _offered(phrase: str, rows: list[dict], run: list[str]) -> tuple[list[dict], dict | None]:
+    """One reading's rows -> (the places to offer, the road when a road answers and no place does).
+    One area alone when the name is an area's. An empty list and no road: too many places share the name."""
+    meant = {cls for ws, classes in SORT.items() if any(x in ws for x in run) for cls in classes}
+    rows = [r for r in rows if r["feature_class"] in meant] or rows
+    out: list[dict] = []
+    for r in rows:
+        p = _as_place(r)
+        if all(_metres(p, o) > SAME_PLACE_M for o in out):
+            out.append(p)
+    if out[0]["feature_class"] == "AREA":                    # the index lists an area first among equals: the name is an area's
+        return out[:1], None
+    out = [p for p in out if p["feature_class"] != "AREA"]
+    if len(out) > MAX_PLACES:                                # "HITEC City", its flyover and its road all answer to "hitech city"
+        near = {p["gaz_id"]: SequenceMatcher(None, phrase, " ".join(norm(p["name"]))).ratio() for p in out}
+        out = [p for p in out if near[p["gaz_id"]] >= max(near.values()) - NAME_LEAD]
+    # A road is never offered as a place, and neither is a flyover or bridge row that carries the road's own name
+    # ("Outer Ring Road" is in the index as a road and as its bridges).
+    # GUARD VOICE-NOTE: a road is never placed by its name (ORR, Tank Bund); the pin is asked for
+    roads = [r for r in rows if r["feature_class"] == "ROAD"]
+    road_names = {tuple(norm(r["canonical"])) for r in roads}
+    out = [p for p in out if p["feature_class"] != "ROAD" and tuple(norm(p["name"])) not in road_names]
+    if roads and not out:
+        return [], _as_place(roads[0])
+    return (out if len(out) <= MAX_PLACES else []), None
 
 
 def _place(run: list[str], suggest: Suggest, marked: bool) -> list[dict] | None:
-    """The places one run of words names. One area alone when the name is an area's, else one to three places.
-    None when the index does not hold the name, or holds it too many times over.
+    """The places one run of words names. One area alone when the name is an area's, one road alone when it is a
+    road's, else one to three places. None when the index does not hold the name, or holds it too many times over.
 
     The name must be all that was said there, apart from everyday words: "Paradise signal" may be read as "Paradise",
-    but "Raheja Mindspace" is never read as "Raheja" alone, which is a road somewhere else."""
+    but "Raheja Mindspace" is never read as "Raheja" alone, which is a road somewhere else.
+
+    A road: "Tank Bund" and "ORR" are roads' own names, and that is the end of it. "Inorbit Mall" is not a road's
+    name, but a road is named after it ("Inorbit Mall Road") and answers first; then a weaker reading is taken when it
+    comes to exactly one place, the mall itself, and otherwise the road stands."""
     for size in range(min(len(run), MAX_WORDS), 0, -1):
         for i in range(len(run) - size + 1):
             part = run[i:i + size]
             if all(x in _COMMON for x in part) or not all(x in _COMMON for x in run[:i] + run[i + size:]):
                 continue
             phrase = " ".join(part)
-            rows = _named(phrase, suggest(phrase), marked and size == len(run))
-            if not rows:
+            tiers = _tiers(phrase, suggest(phrase), marked and size == len(run))
+            if not tiers:
                 continue
-            meant = {cls for ws, classes in SORT.items() if any(x in ws for x in run) for cls in classes}
-            rows = [r for r in rows if r["feature_class"] in meant] or rows
-            out: list[dict] = []
-            for r in rows:
-                p = {"gaz_id": int(r["gaz_id"]), "name": r["canonical"], "feature_class": r["feature_class"], "lat": float(r["clat"]), "lng": float(r["clng"])}
-                if all(_metres(p, o) > SAME_PLACE_M for o in out):
-                    out.append(p)
-            if out[0]["feature_class"] == "AREA":            # the index lists an area first among equals: the name is an area's
-                return out[:1]
-            out = [p for p in out if p["feature_class"] != "AREA"]
-            if len(out) > MAX_PLACES:                        # "HITEC City", its flyover and its road all answer to "hitech city"
-                near = {p["gaz_id"]: SequenceMatcher(None, phrase, " ".join(norm(p["name"]))).ratio() for p in out}
-                out = [p for p in out if near[p["gaz_id"]] >= max(near.values()) - NAME_LEAD]
-            if len(out) <= MAX_PLACES:
-                return out
+            out, road = _offered(phrase, tiers[0], run)
+            if road is None:
+                if out:
+                    return out
+                continue
+            if not any(int(r["rank"]) == 0 and r["feature_class"] == "ROAD" for r in tiers[0]):
+                for weaker in tiers[1:]:
+                    one, _ = _offered(phrase, weaker, run)
+                    if len(one) == 1 and one[0]["feature_class"] != "AREA":
+                        return one
+            return [road]
     return None
 
 
@@ -218,6 +249,7 @@ def understand(texts: list[str], suggest: Suggest) -> Understood:
             found = _place(run, ask, is_marked)
             if not found:
                 continue
-            why = "AREA" if found[0]["feature_class"] == "AREA" else "PLACE" if len(found) == 1 else "PICK"
+            sort = found[0]["feature_class"]
+            why = sort if sort in ("AREA", "ROAD") else "PLACE" if len(found) == 1 else "PICK"
             return Understood(why, kind, tuple(found))
     return Understood("NO_PLACE", kind)

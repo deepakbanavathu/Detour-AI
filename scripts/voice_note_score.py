@@ -270,8 +270,9 @@ def score(notes: list[Note], heard_by_note: dict[str, list[list[str]]], words, n
 
 def understood(notes: list[Note], heard_by_note: dict[str, list[list[str]]], suggest) -> list[dict]:
     """One result per recording of each note, read by the function the chat will use. `suggest(text)` asks the index.
-    right: a named place is offered, an area is called an area, a note with no place asks for a pin, a note that must
-    report nothing reports nothing. wrong: a place is shown to the person and it is not the one they said."""
+    right: a named place is offered (or, when it is a road, named and the pin asked for), an area is called an area, a
+    note with no place asks for a pin, a note that must report nothing reports nothing. wrong: a place is shown to the
+    person and it is not the one they said."""
     sys.path.insert(0, str(ROOT / "api"))
     from app.channels import voice_note as vn
     cache: dict[str, list[dict]] = {}
@@ -287,7 +288,7 @@ def understood(notes: list[Note], heard_by_note: dict[str, list[list[str]]], sug
             u = vn.understand(texts, ask)
             near = [bool(n.place) and metres(n.lat, n.lng, p["lat"], p["lng"]) <= n.within_m for p in u.places]
             named = bool(n.place) and n.group != "area"
-            right = (u.why in ("PLACE", "PICK") and any(near)) if named else (u.why == "AREA" and near[:1] == [True]) if n.place \
+            right = (u.why in ("PLACE", "PICK", "ROAD") and any(near)) if named else (u.why == "AREA" and near[:1] == [True]) if n.place \
                 else u.why == "NO_PLACE" if n.kind in KINDS else u.kind is None
             out.append({"note": n, "texts": texts, "why": u.why, "places": u.places, "kind_ok": kind_right(n, u.kind or u.why), "named": named,
                         "right": right, "first": named and near[:1] == [True], "wrong": bool(u.places) and not any(near)})
@@ -329,7 +330,7 @@ def road_distances(c, results: list[dict]) -> list[dict]:
     seen: dict[int, dict] = {}
     for r in results:
         for p in r["places"]:
-            if p["feature_class"] == "AREA" or p["gaz_id"] in seen:
+            if p["feature_class"] in ("AREA", "ROAD") or p["gaz_id"] in seen:      # neither is put on a road by its name: the pin is asked for
                 continue
             m = c.execute("""SELECT min(ST_Distance(e.geom::geography, q.pt::geography)) AS m
                              FROM (SELECT ST_SetSRID(ST_MakePoint(%s, %s), 4326) AS pt) q

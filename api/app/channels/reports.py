@@ -54,8 +54,25 @@ def vote_effect(origin: str, status: str, yes_w: float, no_w: float) -> str:
 
 # ---------------------------------------------------------------- reports
 
-def create(c, sub_id: int, kind: str, lat: float, lng: float, now: datetime | None = None, city_id: int = CITY_ID, via: str | None = None) -> dict:
-    """A report at a position. `via` records how it was made (TAP, VOICE, CHAT) and changes nothing else."""
+def road_near(c, lat: float, lng: float, snap_m: float = SNAP_M) -> dict | None:
+    """The road a report at this position would be put on: the nearest within snap_m, a named road before an unnamed one."""
+    return c.execute(
+        """
+        SELECT e.edge_id, e.name, e.length_m, ST_LineLocatePoint(e.geom, p.pt) AS f,
+               ST_AsEWKT(ST_LineInterpolatePoint(e.geom, ST_LineLocatePoint(e.geom, p.pt))) AS snapped
+        FROM (SELECT ST_SetSRID(ST_MakePoint(%s, %s), 4326) AS pt) p
+        JOIN net.edge e ON e.geom && ST_Expand(p.pt, %s)
+        WHERE ST_DWithin(e.geom::geography, p.pt::geography, %s)
+        ORDER BY (e.name IS NULL), e.geom <-> p.pt LIMIT 1
+        """,
+        (lng, lat, max(0.0006, snap_m / 90000.0), snap_m)).fetchone()       # the box is in degrees: 0.0006 covers the 40 m of a pin, as before
+
+
+def create(c, sub_id: int, kind: str, lat: float, lng: float, now: datetime | None = None, city_id: int = CITY_ID, via: str | None = None,
+           snap_m: float = SNAP_M) -> dict:
+    """A report at a position. `via` records how it was made (TAP, VOICE, CHAT, NOTE) and changes nothing else.
+    `snap_m` is how far the position may lie from a road: 40 m for a pin; wider only for a place taken from its name in
+    a voice note, whose point can be the middle of a building."""
     now = now or datetime.now(timezone.utc)
     event_type, cause, penalty, life_min = KIND[kind]
     sub = c.execute("SELECT trust FROM client.subscriber WHERE sub_id = %s", (sub_id,)).fetchone()
@@ -63,16 +80,7 @@ def create(c, sub_id: int, kind: str, lat: float, lng: float, now: datetime | No
     today = c.execute("SELECT count(*) AS n FROM client.report WHERE sub_id = %s AND created_at > %s", (sub_id, now - timedelta(hours=20))).fetchone()["n"]
     if today >= REPORTS_PER_DAY:
         return {"ok": False, "reason": "limit"}
-    e = c.execute(
-        """
-        SELECT e.edge_id, e.name, e.length_m, ST_LineLocatePoint(e.geom, p.pt) AS f,
-               ST_AsEWKT(ST_LineInterpolatePoint(e.geom, ST_LineLocatePoint(e.geom, p.pt))) AS snapped
-        FROM (SELECT ST_SetSRID(ST_MakePoint(%s, %s), 4326) AS pt) p
-        JOIN net.edge e ON e.geom && ST_Expand(p.pt, 0.0006)
-        WHERE ST_DWithin(e.geom::geography, p.pt::geography, %s)
-        ORDER BY (e.name IS NULL), e.geom <-> p.pt LIMIT 1
-        """,
-        (lng, lat, SNAP_M)).fetchone()
+    e = road_near(c, lat, lng, snap_m)
     if e is None:
         return {"ok": False, "reason": "no_road"}
     road = e["name"] or "the road"

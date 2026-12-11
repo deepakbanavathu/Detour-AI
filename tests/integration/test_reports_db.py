@@ -153,3 +153,66 @@ def test_a_report_records_how_it_was_made(db):
         c.execute("UPDATE geo.zone_of_avoidance SET status = 'EXPIRED' WHERE zone_id = ANY(%s) AND status <> 'REFUTED'", (zones_made,))
         c.execute("SELECT geo.reapply_all_zones()")
         c.commit()
+
+
+def test_only_a_place_named_in_a_voice_note_may_lie_further_than_forty_metres_from_a_road(db):
+    """A pin must be on the road: 40 m, for a tap, a spoken word on the page and the chat. A place taken from its name
+    in a voice note may be a building's middle, so that one caller alone passes a wider distance."""
+    c = db
+    from app.channels import reports, store, voice_note
+
+    assert reports.SNAP_M == 40.0 and voice_note.NAMED_SNAP_M > reports.SNAP_M
+    _, pts = long_road(c)
+    home, work = pts[0], pts[-1]
+    # a spot about 100 m to the side of a main road, with no road of any kind nearer than 90 m
+    off = c.execute(
+        """
+        SELECT ST_Y(q.g) AS lat, ST_X(q.g) AS lng, d.m
+        FROM (SELECT ST_Project(ST_LineInterpolatePoint(geom, 0.5)::geography, 100, ST_Azimuth(ST_StartPoint(geom), ST_EndPoint(geom)) + pi() / 2)::geometry AS g
+              FROM net.edge WHERE length_m > 300 AND highway_rank <= 4 ORDER BY edge_id LIMIT 600) q,
+             LATERAL (SELECT min(ST_Distance(e.geom::geography, q.g::geography)) AS m FROM net.edge e WHERE e.geom && ST_Expand(q.g, 0.003)) d
+        WHERE d.m BETWEEN 90 AND 140 ORDER BY d.m DESC LIMIT 1
+        """).fetchone()
+    c.commit()
+    if off is None:
+        pytest.skip("no spot 90 to 140 m from every road was found beside the first 600 main-road segments")
+    user = "pytest-" + uuid.uuid4().hex[:8] + "-snap"
+    idh = store.ident("TELEGRAM", user)
+    try:
+        for m in ({"kind": "text", "text": "hi"}, {"kind": "button", "id": "consent_yes"}, {"kind": "button", "id": "veh_2w"},
+                  {"kind": "location", "lat": home["lat"], "lng": home["lng"]}, {"kind": "location", "lat": work["lat"], "lng": work["lng"]},
+                  {"kind": "button", "id": "win_both"}):
+            store.handle_inbound(c, "TELEGRAM", user, m)
+        sid = store._sub_id(c, "TELEGRAM", idh)
+        assert sid, "onboarding did not create the subscriber"
+
+        for via in ("TAP", "VOICE", "CHAT", None):
+            assert reports.create(c, sid, "WATER", off["lat"], off["lng"], via=via) == {"ok": False, "reason": "no_road"}, via
+        for m in ({"kind": "text", "text": "REPORT"}, {"kind": "button", "id": "rep_water"}):
+            store.handle_inbound(c, "TELEGRAM", user, m)
+        replies = store.handle_inbound(c, "TELEGRAM", user, {"kind": "location", "lat": off["lat"], "lng": off["lng"]})      # the same spot as a pin in the chat
+        assert replies[0]["text"].startswith("That pin is not on a road I know.")
+        assert c.execute("SELECT count(*) AS n FROM client.report WHERE sub_id = %s", (sid,)).fetchone()["n"] == 0
+
+        state, extra = store.apply(c, "TELEGRAM", user, idh, {"step": "DONE", "data": {}},
+                                   [{"do": "report", "kind": "WATER", "lat": off["lat"], "lng": off["lng"], "via": "NOTE"}])      # the person's Yes to a voice note
+        assert "Noted on " in extra[0]["text"] or "matches a report already on " in extra[0]["text"]
+        (row,) = c.execute(
+            """
+            SELECT r.via, ST_Distance(r.geom::geography, ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography) AS moved_m,
+                   (SELECT min(ST_Distance(e.geom::geography, r.geom::geography)) FROM net.edge e WHERE e.geom && ST_Expand(r.geom, 0.001)) AS road_m
+            FROM client.report r WHERE r.sub_id = %s
+            """, (off["lng"], off["lat"], sid)).fetchall()
+        assert row["via"] == "NOTE" and row["road_m"] < 1.0 and reports.SNAP_M < row["moved_m"] <= voice_note.NAMED_SNAP_M
+        c.commit()
+    finally:
+        c.rollback()
+        zones_made = [r["zone_id"] for r in c.execute(
+            "SELECT DISTINCT r.zone_id FROM client.report r JOIN client.subscriber s USING (sub_id) "
+            "WHERE s.channel = 'TELEGRAM' AND s.channel_id_hmac = %s AND r.zone_id IS NOT NULL", (idh,)).fetchall()]
+        c.execute("DELETE FROM client.subscriber WHERE channel = 'TELEGRAM' AND channel_id_hmac = %s", (idh,))
+        c.execute("DELETE FROM client.chat_state WHERE channel = 'TELEGRAM' AND channel_id_hmac = %s", (idh,))
+        c.execute("DELETE FROM client.report WHERE zone_id = ANY(%s)", (zones_made,))
+        c.execute("UPDATE geo.zone_of_avoidance SET status = 'EXPIRED' WHERE zone_id = ANY(%s) AND status <> 'REFUTED'", (zones_made,))
+        c.execute("SELECT geo.reapply_all_zones()")
+        c.commit()

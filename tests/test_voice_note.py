@@ -152,6 +152,48 @@ def test_an_everyday_word_is_not_a_place_though_the_index_holds_places_called_th
     assert names(u) == ["Mehdipatnam Bus Stop"] and asked == ["mehdipatnam bus stop"]              # with a name, the same words are part of it
 
 
+def test_a_road_is_named_and_never_offered_as_a_place():
+    orr = [row("Outer Ring Road", 17.36, 78.33, "FLYOVER", gaz_id=1), row("Outer Ring Road", 17.24, 78.43, "ROAD", gaz_id=2)]
+    u, _ = read("accident on ORR near exit 5", {"orr": orr})
+    assert (u.why, u.kind, names(u)) == ("ROAD", "ACCIDENT", ["Outer Ring Road"]) and u.places[0]["feature_class"] == "ROAD"     # its bridges carry its name: they are the road too
+    u, _ = read("There is a barricade on Tank Bund.", {"tank bund": [row("Tank Bund Road", 17.4172, 78.4812, "ROAD", rank=1, score=0.7)]})
+    assert (u.why, u.kind, names(u)) == ("ROAD", "CLOSED", ["Tank Bund Road"])
+    three = [row("Necklace Road", 17.42, 78.47, gaz_id=1), row("Necklace Road", 17.43, 78.46, "FLYOVER", gaz_id=2), row("Necklace Road", 17.426, 78.467, "ROAD", gaz_id=3)]
+    assert read("water on Necklace Road", {"necklace road": three})[0].why == "ROAD"
+    close = [row("Outer Ring Road", 17.3600, 78.3300, "FLYOVER", gaz_id=1), row("Outer Ring Road", 17.3601, 78.3301, "ROAD", gaz_id=2)]
+    assert read("accident on ORR", {"orr": close})[0].why == "ROAD"                               # also when the two rows are one spot
+
+
+def test_a_landmark_is_still_offered_when_a_road_shares_its_words():
+    mall = [row("Inorbit Mall Cyberabad", 17.4345, 78.3866, rank=1, score=0.7, gaz_id=1), row("Inorbit Mall Road", 17.4330, 78.3850, "ROAD", rank=1, score=0.7, gaz_id=2)]
+    u, _ = read("There is water on the road at Inorbit Mall.", {"inorbit mall": mall})
+    assert (u.why, names(u)) == ("PLACE", ["Inorbit Mall Cyberabad"])
+    station = [row("Hyderabad Deccan", 17.392, 78.467, gaz_id=1), row("Nampally Station Road", 17.39, 78.47, "ROAD", gaz_id=2)]
+    assert names(read("accident near nampally station", {"nampally station": station})[0]) == ["Hyderabad Deccan"]
+    flyover = [row("Gachibowli Flyover", 17.44, 78.35, "FLYOVER", gaz_id=1), row("Gachibowli Road", 17.441, 78.36, "ROAD", gaz_id=2)]
+    u, _ = read("accident on gachibowli flyover", {"gachibowli flyover": flyover})
+    assert (u.why, names(u)) == ("PLACE", ["Gachibowli Flyover"])                                 # "flyover" was said: the flyover is meant
+
+
+def test_a_place_a_road_is_named_after_is_offered_when_the_index_holds_exactly_one():
+    """As the index answers "inorbit mall": the road named after the mall first (a stored short form of "Inorbit Mall
+    Road"), the mall itself only as a name that starts with what was said."""
+    road = row("Inorbit Mall Road", 17.4330, 78.3850, "ROAD", rank=1, score=1.0, gaz_id=2)
+    mall = row("Inorbit Mall Cyberabad", 17.4345, 78.3866, rank=1, score=0.57, gaz_id=1)
+    u, _ = read("There is water on the road at Inorbit Mall.", {"inorbit mall": [mall, road]})
+    assert (u.why, names(u)) == ("PLACE", ["Inorbit Mall Cyberabad"])
+    u, _ = read("There is water on the road at Inorbit Mall.", {"inorbit mall": [road]})
+    assert (u.why, names(u)) == ("ROAD", ["Inorbit Mall Road"])                                  # the index holds no mall: the road stands, and the pin is asked for
+    several = [row("ECIL Junction", 17.47, 78.57, "ROAD", rank=1, score=1.0, gaz_id=1), row("ECIL Guest House", 17.48, 78.56, rank=1, score=0.29, gaz_id=2),
+               row("ecil post office", 17.46, 78.58, rank=1, score=0.29, gaz_id=3)]
+    u, _ = read("accident near ECIL", {"ecil": several})
+    assert (u.why, names(u)) == ("ROAD", ["ECIL Junction"])                                      # two places only start with the word: neither is offered
+    own = row("Tank Bund Road", 17.4172, 78.4812, "ROAD", rank=0, score=1.0, gaz_id=1)
+    park = row("Tank Bund Park", 17.42, 78.48, rank=1, score=0.7, gaz_id=2)
+    u, _ = read("There is a barricade on Tank Bund.", {"tank bund": [own, park]})
+    assert (u.why, names(u)) == ("ROAD", ["Tank Bund Road"])                                     # the road's own name: nothing weaker is looked at
+
+
 def test_rows_of_one_place_are_shown_once():
     rows = [row("Charminar", *CHARMINAR, rank=1, score=1.0, gaz_id=1), row("Charminar (u/c)", CHARMINAR[0] + 0.001, CHARMINAR[1], rank=1, score=1.0, gaz_id=2)]
     u, _ = read("చార్మినార్ దగ్గర నీళ్లు నిలిచాయి.", {"చార్మినార్": rows})
@@ -175,10 +217,10 @@ def test_a_word_for_the_sort_of_place_picks_that_sort():
 
 def test_the_strongest_reading_of_a_name_wins():
     own = row("Charminar", *CHARMINAR, gaz_id=1)
-    short = row("Charminar Road", 17.37, 78.48, "ROAD", rank=1, score=1.0, gaz_id=2)
+    short = row("Charminar Chowrasta", 17.37, 78.48, "JUNCTION", rank=1, score=1.0, gaz_id=2)
     close = row("Charminar Bus Station", 17.38, 78.49, rank=1, score=0.7, gaz_id=3)
     assert names(read("water near Charminar", {"charminar": [own, short, close]})[0]) == ["Charminar"]                         # a place's own whole name
-    assert names(read("water near Charminar", {"charminar": [close, short]})[0]) == ["Charminar Road"]                        # then a stored short form
+    assert names(read("water near Charminar", {"charminar": [close, short]})[0]) == ["Charminar Chowrasta"]                        # then a stored short form
     assert names(read("water near Charminar", {"charminar": [close]})[0]) == ["Charminar Bus Station"]                        # then a close spelling
 
 
@@ -202,9 +244,9 @@ def test_a_name_that_only_starts_a_places_name_counts_when_it_is_all_that_was_sa
 
 def test_a_road_word_inside_a_report_phrase_can_still_end_the_name():
     u, asked = read("नेकलेस रोड बंद है।", {"नेकलेस रोड": [row("Necklace Road", cls="ROAD")]})
-    assert (u.why, u.kind, names(u)) == ("PLACE", "CLOSED", ["Necklace Road"]) and asked == ["नेकलेस रोड"]
+    assert (u.why, u.kind, names(u)) == ("ROAD", "CLOSED", ["Necklace Road"]) and asked == ["नेकलेस रोड"]
     u, asked = read("Tank Bund road closed", {"tank bund road": [row("Tank Bund Road", cls="ROAD")]})
-    assert (u.why, names(u)) == ("PLACE", ["Tank Bund Road"])
+    assert (u.why, names(u)) == ("ROAD", ["Tank Bund Road"])
     u, asked = read("Road closed at Biodiversity junction.", {})
     assert u == vn.Understood("NO_PLACE", "CLOSED") and asked == ["biodiversity junction", "biodiversity"]      # "road" and "junction" alone are never asked
 
